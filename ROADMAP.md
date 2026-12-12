@@ -19,3 +19,14 @@ The historical TPS85 run averaged 2.77 tokens per cycle and 112 ms per cycle. Ke
 Run fresh-cache comparisons in both orders. Report pooled decode speed, median request speed, median first-token latency, memory pressure and task failures. A gain on a synthetic kernel needs an end-to-end check before we count it as a user-facing improvement. Test the same GGUF, prompt set, output budget and sampling settings when comparing engines. Publish the flags whenever the backends require different configurations.
 
 The small-batch approach draws on [MLX-LM](https://github.com/ml-explore/mlx-lm/blob/ba37bdb78c9990b248a22a3b9994eb30722ace08/mlx_lm/layers/moe.py#L203). Related work includes [DFlash-MLX](https://github.com/bstnxbt/dflash-mlx) and [StreamLX](https://github.com/srcterm/streamlx).
+
+## Performance scenarios for the next experiments
+
+These estimates change one variable at a time. They are conditional calculations and may overlap.
+
+| Experiment | Where it matters | What would move the result |
+| --- | --- | --- |
+| Adaptive draft length | Repetitive code and predictable edits | Moving from 2.77 to 3.00 verified tokens at 112 ms per cycle gives 26.8 vs 24.7 TPS (+8.3%). The gain disappears at about 121 ms. |
+| Overlap expert reads with Metal | Routes missing the in-memory expert cache | Hiding 3–6 ms of a 112 ms cycle improves TPS by 2.8–5.7% at fixed yield. Cache hits leave less work to hide. |
+| Prefix reuse | Follow-up turns with the same tools and history | Reusing 75% of a prefix that takes 400 ms to process could save about 300 ms of TTFT before restore costs, assuming linear prefill. New prompts gain nothing. |
+| Expert cache sizing | Long conversations under memory pressure | Giving 512 MiB back to the system frees 3.1% of a 16 GiB Mac's capacity if those pages stay free. More SSD reads can lower TPS. Measure at 8K through 128K before changing defaults. |

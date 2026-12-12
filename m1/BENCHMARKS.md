@@ -82,3 +82,9 @@ The stock server had a higher median per-request rate than the beta. Its slower 
 All 18 requests reported zero cached input tokens. Prompt lengths matched across engines. A system-wide swap snapshot during the Unsloth run showed about 3 GiB in use. This is a system total across applications and does not measure the server's own memory footprint. Unsloth performed substantially better on the earlier mixed-language suite. Results on other Macs or under different memory pressure may vary.
 
 Tuned Splash-M1 failed during warmup on three attempts. The macOS reserve was 1,638 MiB and the server reported 1,503, 1,583 and 1,517 MiB reclaimable. We kept the reserve intact and omitted that profile from this pass. Its historical results remain available in the README.
+
+## Reverse-order retest
+
+Run stock first and the installed beta second, using the commands above. The [retest files](results/retest) contain the second six requests for each engine. Pool the twelve rates per engine across both passes using the harmonic mean because output lengths match. Compute median TTFT across the twelve requests. The fastest complete request is the maximum of those rates. The earlier source-build diagnostic CSV is separate and excluded from these calculations.
+
+For the retest only, sample `/status` about once a second while requests are active. Record `memory_governor.host_telemetry.phys_footprint_bytes` for the server process and read `memory_actual.peak_bytes` after the last request for the Metal peak. Divide by 2^30 for GiB. These measures overlap. Do not add them. The highest observed process sample can miss transient peaks. Memory pressure changes how much expert data stays resident.

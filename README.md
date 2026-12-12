@@ -2,6 +2,8 @@
 
 Run **Qwen4-35B-A3B on a 16 GiB Apple M1 Mac** from your terminal. qwen4m1 streams expert weights from SSD, uses Metal for inference and serves one conversation at a time through a local OpenAI-compatible API.
 
+**31.33 tokens/s on the fastest full request · 25.21 tokens/s pooled · 608 ms median time to first token** on short prompts. The server used up to **8.43 GiB** in our process samples.
+
 [Quick install](#quick-install) · [Benchmarks](#benchmarks) · [Experiments](m1/EXPERIMENTS.md) · [Roadmap](ROADMAP.md) · [License](LICENSE)
 
 ## Quick install
@@ -41,7 +43,23 @@ curl http://127.0.0.1:18190/v1/chat/completions \
 
 ## Benchmarks
 
-### 4.2.0-beta.2 on Apple M1
+### Two passes on a 16 GiB M1
+
+We ran the installed 4.2.0-beta.2 package and stock Splash-M1 in both orders. Each engine answered 12 short requests with 96 output tokens each and zero cached input tokens. Both had a 128K window. Full-window performance remains unmeasured.
+
+| Metric | qwen4m1 | Stock Splash-M1 | Difference |
+| --- | ---: | ---: | ---: |
+| Fastest request (TPS) | **31.33** | 29.65 | 5.7% faster |
+| Pooled decode (TPS) | **25.21** | 23.76 | 6.1% faster |
+| Median time to first visible token (TTFT) | **608 ms** | 934 ms | 34.9% lower |
+| Highest sampled process footprint | **8.43 GiB** | 9.54 GiB | 11.7% lower |
+| Peak Metal allocation | **8.13 GiB** | 8.97 GiB | 9.4% lower |
+
+Memory comes from the second pass only. The two memory figures overlap. TPS measures generated tokens per second after the first visible text. The fastest request averaged 31.33 TPS over a Python coding answer. A separate instrumented source build reached **33.39 TPS** on that prompt and 27.13 TPS pooled.
+
+[First pass](m1/results/english) · [Second pass and memory samples](m1/results/retest) · [Measurement method](m1/BENCHMARKS.md#reverse-order-retest)
+
+### First pass including Unsloth llama.cpp
 
 We tested the installed [beta package](https://github.com/semsturgut/qwen4m1/releases/tag/v4.2.0-beta.2) on an eight-core GPU M1 with 16 GiB of unified memory. Each server ran alone with the same Unsloth UD-IQ2_XXS weights and ISTA BF16 table. After one warmup, each generated 96 tokens for each of six short English prompts. **128K was the configured capacity.** These requests used only short inputs.
 
