@@ -12,7 +12,7 @@ release = Path(sys.argv[1]).resolve()
 sys.path[:0] = [str(ROOT / "m1"), str(release)]
 import ud
 
-VERSION = "4.1.0-beta.1"
+VERSION = "4.2.0-beta.2"
 if json.loads((release / "release.json").read_text())["version"] != "1.8.0-m1":
     raise SystemExit("qwen4m1 requires the Splash-M1 1.8.0-m1 frontend.")
 

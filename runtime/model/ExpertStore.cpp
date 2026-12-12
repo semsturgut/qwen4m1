@@ -698,6 +698,8 @@ void ExpertStore::Impl::stage(uint32_t index, uint32_t capacity, ExpertStoreStat
   // places of the others.
   const std::vector<Piece> &aheadPieces = ahead.reads.pieces;
   const SsdReaders::Batch *batch = ahead.batch.get();
+  uint32_t held = 0;
+  constexpr uint8_t kReadingAhead = 2;
   const auto reading = [&](size_t piece) { return piece < batch->taken() && !batch->ended(piece); };
   for (size_t piece = 0, end = 0; batch && piece < aheadPieces.size(); piece = end) {
     const uint32_t at = aheadPieces[piece].group;
@@ -710,7 +712,10 @@ void ExpertStore::Impl::stage(uint32_t index, uint32_t capacity, ExpertStoreStat
       ended = ended && !reading(rest);
     }
     if (!ended) {
-      taken[group.place] = 1;
+      // The requested groups have already waited for all their pieces.
+      // Only an unrelated read can still own this place.
+      taken[group.place] = kReadingAhead;
+      ++held;
       continue;
     }
     countAhead(at, piece, end);
@@ -730,6 +735,15 @@ void ExpertStore::Impl::stage(uint32_t index, uint32_t capacity, ExpertStoreStat
   }
   const uint64_t left = std::ranges::count_if(pending, [&](const auto &entry) { return waiting[entry.first]; });
   const uint64_t due = std::max<uint64_t>(staged.size(), std::min<uint64_t>(capacity, staged.size() + left));
+  // A compact prefill round can need every staging place. A halted reader
+  // still owns its destination until completion. Drain only when those
+  // outstanding reads would prevent staging this round's required experts.
+  if (due + held > places.count) {
+    retireAhead();
+    std::ranges::replace(taken, kReadingAhead, uint8_t{0});
+    static const bool profileStaging = std::getenv("Q4_PROFILE") != nullptr;
+    if (profileStaging) std::fprintf(stderr, "qwen4m1 drained %u speculative places\n", held);
+  }
   uint32_t place = 0;
   for (size_t at = 0; at < pending.size() && staged.size() < due;) {
     if (!waiting[pending[at].first]) {

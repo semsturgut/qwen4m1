@@ -6,7 +6,7 @@ Our priority order is sustained token throughput, time to first visible token, m
 | --- | --- | --- |
 | 4.0 | Read activations in place for streamed Metal experts | Off by default. The first gain did not repeat. |
 | 4.1 | Share IQ2_XXS weight decoding between two active rows | [GPU measurements](m1/results/v41-metal.csv) show the largest benefit on shared routes. Test whole requests separately. |
-| 4.2 | Separate CPU work, concurrent GPU work and scheduling gaps | Measure the time after both dependencies finish before changing synchronization. |
+| 4.2 | Added synchronization timing and a staging fix for SSD reads under pressure | Measure the time after both dependencies finish before changing synchronization. |
 | 4.3 | Choose draft width using time per accepted token | Compare against the 0.85 threshold on held-out coding tasks and tool calls. |
 | 4.4 | Overlap expert reads and compute, evaluate the memory budget | Measure read traffic, swap growth and retrieval at 8K, 32K, 64K and near 128K. |
 

@@ -2,8 +2,8 @@
 # Per-user binary installation. No sudo, compiler, shell profile edits or model downloads.
 set -eu
 umask 022
-version=v4.1.0-beta.1
-engine_sha=1f7f5f5fe9d1299b29898fc273f131437141a8a1c79023d4ddfd2c93827b0de8
+version=v4.2.0-beta.2
+engine_sha=ed8b26168035c23abe4579660bfae738fd07b56e61271ed499068ebee536a015
 frontend_sha=b9769f297f63d2bdad450464a9e56fdca4838e1800523083c9d513820bd8d377
 prefix=${QWEN4M1_PREFIX:-"$HOME/.local"}
 base="$prefix/share/qwen4m1"

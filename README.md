@@ -6,6 +6,8 @@ Run **Qwen4-35B-A3B on a 16 GiB Apple M1 Mac** from your terminal. qwen4m1 strea
 
 ## Quick install
 
+Use **4.2.0-beta.2** or newer. The initial beta could exhaust expert staging space when a speculative read was still in flight. Rerun the installer to update the CLI. Existing model files are reused.
+
 The arm64 beta requires macOS 26.4 or later. The installer downloads two SHA-256-verified archives into a temporary directory, installs the engine and pinned Python frontend under `~/.local/share/qwen4m1`, and links the CLI into `~/.local/bin`. It requires no compiler or administrator privileges and leaves shell startup files alone.
 
 ```sh
@@ -72,7 +74,7 @@ Use Xcode with the Metal toolchain and the [Splash-M1 1.8.0-m1 frontend](https:/
 git clone https://github.com/semsturgut/qwen4m1.git
 cd qwen4m1
 make -j4
-export SPLASH_M1_RELEASE="$HOME/.local/share/qwen4m1/v4.1.0-beta.1/frontend"
+export SPLASH_M1_RELEASE="$HOME/.local/share/qwen4m1/v4.2.0-beta.2/frontend"
 ./qwen4m1 --version
 sh m1/tests/verify-m1.sh
 ```

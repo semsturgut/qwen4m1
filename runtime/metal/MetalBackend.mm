@@ -26,6 +26,8 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstring>
+#include <cstdio>
+#include <cstdlib>
 #include <deque>
 #include <filesystem>
 #include <iomanip>
@@ -767,6 +769,8 @@ struct HostSteps {
         std::optional<uint32_t> release;
         // The last buffer of an earlier step's beside dispatches, if any.
         __weak id<MTLCommandBuffer> besideBefore = nil;
+        // Only for diagnostics. Never wait on the concurrent work here.
+        __weak id<MTLCommandBuffer> concurrent = nil;
     };
     __strong id<MTLSharedEvent> readyEvent = nil;
     // The last buffer of beside dispatches handed on (the encoder's alone).
@@ -830,6 +834,9 @@ struct HostSteps {
         std::lock_guard lock(mutex);
         if (reported) return;
         reported = true;
+        static const bool profile = std::getenv("Q4_SYNC_PROFILE") != nullptr;
+        double raw = 0, tail = 0, exposed = 0;
+        unsigned samples = 0;
         for (const Step &step : steps) {
             id<MTLCommandBuffer> before = step.before, after = step.after;
             if (!step.done || !before || !after || !step.timed) continue;
@@ -837,8 +844,23 @@ struct HostSteps {
             timing.pickupSeconds = std::max(0.0, step.pickup - before.GPUEndTime);
             timing.workSeconds = step.done - step.pickup;
             timing.resumeSeconds = std::max(0.0, after.GPUStartTime - step.done);
+            if (profile) {
+                id<MTLCommandBuffer> concurrent = step.concurrent;
+                if (concurrent && concurrent.GPUEndTime > 0 && after.GPUStartTime > 0) {
+                    const double end = concurrent.GPUEndTime;
+                    raw += timing.resumeSeconds;
+                    tail += std::max(0.0, after.GPUStartTime - std::max(end, step.done));
+                    exposed += std::max(0.0, step.done - end);
+                    ++samples;
+                }
+            }
             step.timed(timing);
         }
+        // Milliseconds summed over the parallel host steps of this command.
+        // Tail includes scheduling and wake-up. It is not pure idle time.
+        if (samples)
+            std::fprintf(stderr, "qwen4m1 sync %u %.6f %.6f %.6f\n", samples, raw * 1e3,
+                         tail * 1e3, exposed * 1e3);
     }
     // A failed command's account of the steps that ran: how many, the longest
     // work, and the longest pickup (from the end of the GPU work before a
@@ -1904,7 +1926,7 @@ struct MetalBackend::Impl {
         made.next = [queue commandBuffer];
         if (!made.next) failEncoding("unable to create Metal command buffer");
         steps->steps.push_back(
-            {ready, step.work, step.timed, step.then, command, made.next, 0.0, 0.0, released, steps->lastBeside});
+            {ready, step.work, step.timed, step.then, command, made.next, 0.0, 0.0, released, steps->lastBeside, made.beside});
         if (made.beside) steps->lastBeside = made.beside;
         // `leading` holds the buffers handed on, nothing failing in between.
         leading.push_back(command);

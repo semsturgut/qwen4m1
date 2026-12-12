@@ -6,6 +6,7 @@ The following files differ from the Splash-M1 base at 353e4da. The fork changes 
 - dev/tests/engine/slot_recycler_test.cpp
 - runtime/engine/Scheduler.cpp
 - runtime/engine/StreamedMemoryPlan.hpp
+- runtime/metal/MetalBackend.mm
 - runtime/metal/kernels/common/quant_formats.h
 - runtime/metal/kernels/shared/moe_gguf_mma.metal
 - runtime/model/ExpertStore.cpp

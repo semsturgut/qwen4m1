@@ -40,3 +40,15 @@ python3 m1/tests/report.py build/control-a build/control-b
 ```
 
 The first pass profiles both modes. The second disables profiling. Quality checks follow the speed trials. Results depend on device load, caching, memory pressure, outputs and prompt mix.
+
+## 4.2 · Synchronization and read-ahead pressure
+
+One stress run uncovered a staging failure while an unrelated SSD prefetch was still writing into a place needed by a mandatory read. The compact staging pool can use all its places in one round. The fix waits for those outstanding writes only when the required reads would otherwise run out of space. Required experts remain protected. Three consecutive runs of the mixed-format fixture passed after the fix. This is a correctness change. It does not establish a speedup.
+
+```sh
+Q4_SYNC_PROFILE=1 sh m1/tests/verify-m1.sh
+Q4_SYNC_PROFILE=1 python3 m1/tests/trial.py build/sync --direct 0
+python3 m1/tests/sync.py build/sync/engine.log
+```
+
+Each sample covers a host step with a concurrent GPU command. The report prints mean microseconds per sample. The first interval measures GPU restart relative to CPU completion. The second starts after both the concurrent GPU work and CPU work have finished. The last measures host work extending beyond GPU completion. These are timing estimates and can include scheduling and wake-up latency. They are not additive. Leave the environment variable unset for throughput tests.

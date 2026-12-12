@@ -13,3 +13,6 @@ sed -e 's/const Model m = makeModel(backend, shape, f, true);/auto formats4 = mo
 xcrun -sdk macosx clang++ -std=c++20 -O2 -Iruntime -Idev -Idev/tests/engine -mmacosx-version-min=26.4 -fobjc-arc "$tmp/m1.mm" build/engine/libsplash.a -framework Foundation -framework Metal -framework IOKit -framework IOSurface -o "$tmp/m1"
 Q4_M1_V2=1 Q4_DIRECT=1 Q4_PROFILE=1 "$tmp/m1" build/splash.metallib 2>"$tmp/profile" || { cat "$tmp/profile"; exit 1; }
 grep 'qwen4m1 routed9 active' "$tmp/profile"
+if [ "${Q4_SYNC_PROFILE:-}" = 1 ]; then
+    python3 m1/tests/sync.py "$tmp/profile"
+fi
