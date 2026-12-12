@@ -57,7 +57,7 @@ Apple M1, eight GPU cores, 16 GiB unified memory. Each engine ran separately usi
 
 Unsloth supplies the GGUF used by every row. Its llama.cpp fork is a separate inference engine. The llama.cpp runs used two MTP draft tokens, Q4_0 KV and CPU experts in the first 14 layers after full GPU placement ran out of memory. The Splash family used DFlash2 and NVFP4 KV. The numbers compare working configurations on this Mac. They do not isolate a single kernel or measure a full 128K prompt.
 
-With the longer historical workload, TPS85 delivered 24.50 pooled tokens/s against 23.40 for V2. Median request speeds were 24.37 and 24.94 respectively. Individual requests can favor either profile. The public test suite now uses English throughout.
+With the longer historical workload, TPS85 delivered 24.50 pooled tokens/s against 23.40 for V2. Median request speeds were 24.37 and 24.94 respectively. Individual requests can favor either profile. The public test suite now uses English throughout. [Reproduce the four-engine comparison](m1/BENCHMARKS.md).
 
 ## How it works
 
