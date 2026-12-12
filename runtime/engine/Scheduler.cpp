@@ -600,6 +600,9 @@ uint32_t Scheduler::isolatedRows(const Lane &leader) const {
 }
 
 uint32_t Scheduler::trimmedTail(const Lane &leader, uint32_t rows) const {
+  // Qwen4-M1: an extra partial tile is cheaper than a second SSD
+  // traversal. Preserve the scheduler's existing memory and stall caps.
+  if (config_.limits.streamsWeights && rows == leader.remaining()) return rows;
   const uint32_t align = config_.tailAlignment, least = config_.limits.minimumUnitRows;
   const uint32_t tail = align ? rows % align : 0;
   if (rows != leader.remaining() || rows <= 2 * align || !tail || tail > kPrefillTailRows)

@@ -11,3 +11,12 @@ __pycache__/
 dist/
 app/.build/
 install/download-token
+
+# Local model and benchmark artifacts
+*.gguf
+*.safetensors
+*.metallib
+*.jsonl
+.env
+.env.*
+engine.log

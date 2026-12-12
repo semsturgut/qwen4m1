@@ -138,6 +138,12 @@ struct RuntimeGeometry final {
     if (parts.experts) result.target.moeInt8Experts = false;
     if (parts.experts || parts.kv) {
       result.prefillChunks = kPrefillGroupChunks;
+      // v2: retain the scheduler's 2048-row command and DFlash window.
+      // Only a single text lane can be split at extra boundaries safely.
+      if (parts.experts && parts.tableRowBytes && result.target.lanes == 1 &&
+          result.target.hiddenSize == 2048 && result.target.ffnKind == QwenFfnKind::SparseMoe &&
+          result.target.moeShape().experts == 256)
+        result.target.prefillRowLimit = result.prefillChunkRows = kPrefillRows / kPrefillGroupChunks;
     } else if (result.target.ffnKind != QwenFfnKind::SparseMoe) {
       result.prefillChunks = 2;
       result.prefillChunkRows = kPrefillRows / 2;

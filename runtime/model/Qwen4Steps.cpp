@@ -17,7 +17,6 @@ namespace splash::model {
 namespace {
 
 constexpr uint32_t kLanes = ExecutionLimits::maximumBatchWidth;
-constexpr uint32_t kChunkRows = ExecutionLimits::prefillTokenBudget;
 // The QSA selection scores a prefill chunk's rows in batches, which bounds
 // its score scratch (a row scores every block of the context): of this many
 // rows at the native window (prefillScoreRows); a verify scores every lane's
@@ -36,7 +35,7 @@ constexpr uint32_t blockCount(uint64_t position, uint32_t rows) noexcept {
 // chunk holds at most a sequence per lane. A verify lane's: those a path of
 // a verify block's most rows may complete.
 constexpr uint64_t chunkBlockBytes(const QwenTargetGeometry &g) noexcept {
-  return (kChunkRows / BLOCK_INDEXER_BLOCK + g.lanes) * sizeof(BlockIndexerBlock);
+  return (g.prefillRowLimit / BLOCK_INDEXER_BLOCK + g.lanes) * sizeof(BlockIndexerBlock);
 }
 constexpr uint32_t kBlockRows = ExecutionLimits::targetVerifyRows;
 constexpr uint64_t kLaneBlockBytes =
@@ -173,7 +172,7 @@ struct Layout final {
 Layout layout(const QwenTargetGeometry &g, uint64_t pleRowBytes, uint32_t chunks, bool looped) {
   Layout result;
   for (const Tensor &tensor : tensors(g, pleRowBytes, false, looped))
-    result.prefillBlocks += alignUp(bytesOf(tensor, kChunkRows)) * (tensor.carried ? chunks : 1);
+    result.prefillBlocks += alignUp(bytesOf(tensor, g.prefillRowLimit)) * (tensor.carried ? chunks : 1);
   result.prefillBytes = result.prefillBlocks + alignUp(chunkBlockBytes(g)) * chunks;
   for (const Tensor &tensor : tensors(g, pleRowBytes, true, looped)) result.decodeBlocks += alignUp(bytesOf(tensor, decodeStorageRows(g.lanes)));
   result.decodePrior = result.decodeBlocks + alignUp(g.lanes * kLaneBlockBytes);
@@ -221,7 +220,7 @@ Qwen4Steps::Qwen4Steps(const Qwen4ExpWeights &weights, const QwenTargetGeometry 
   uint64_t cursor = 0;
   for (const Tensor &tensor : tensors(geometry_, pleRowBytes_, false, looped_)) {
     prefillTensors_.push_back({tensor.field, tensor.rowBytes, tensor.fixedBytes, tensor.carried, cursor});
-    cursor += alignUp(bytesOf(tensor, kChunkRows)) * (tensor.carried ? prefillChunks_ : 1);
+    cursor += alignUp(bytesOf(tensor, geometry_.prefillRowLimit)) * (tensor.carried ? prefillChunks_ : 1);
   }
   cursor = 0;
   for (const Tensor &tensor : tensors(geometry_, pleRowBytes_, true, looped_)) {
@@ -251,7 +250,7 @@ Qwen4Scratch Qwen4Steps::prefillScratch(uint32_t index) const {
                        .maskWords = maskWords(geometry_),
                        .listStride = listStride(geometry_)};
   for (const Placed &tensor : prefillTensors_) {
-    const uint64_t bytes = tensor.rowBytes * kChunkRows + tensor.fixedBytes;
+    const uint64_t bytes = tensor.rowBytes * geometry_.prefillRowLimit + tensor.fixedBytes;
     scratch.*tensor.field =
         backend_.view(prefill_, tensor.offset + (tensor.carried ? index * alignUp(bytes) : 0), bytes);
   }
@@ -278,6 +277,7 @@ std::vector<Qwen4Blocks> Qwen4Steps::prefillBlocks(uint32_t index, const QwenTar
 }
 
 std::vector<Qwen4Blocks> Qwen4Steps::preparePrefill(uint32_t index, const QwenTargetPrefillChunk &chunk) {
+  if (chunk.rows > geometry_.prefillRowLimit) throw std::out_of_range("Qwen4 prefill rows");
   const Qwen4Scratch scratch = prefillScratch(index);
   auto *indices = contents<uint32_t>(scratch.pleIndices);
   std::vector<Qwen4Blocks> blocks = prefillBlocks(index, chunk);
@@ -307,7 +307,7 @@ void Qwen4Steps::readAhead(std::span<const QwenTargetPrefillChunk> chunks) {
   const uint32_t heads = geometry_.pleHeads();
   ahead_.clear();
   // The next command's rows: a command's chunks of rows at most.
-  uint64_t budget = uint64_t{prefillChunks_} * kChunkRows;
+  uint64_t budget = uint64_t{prefillChunks_} * geometry_.prefillRowLimit;
   for (const QwenTargetPrefillSequence *sequence : last) {
     if (!sequence) continue;
     const std::span<const uint32_t> prompt = sequence->request.tokens;

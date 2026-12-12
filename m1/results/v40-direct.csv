@@ -1,0 +1,4 @@
+run,n,tps,median_tps,ttft_ms,peak_sample_gb,accept_pct,output_cycle,cycle_ms,host_work_ms_cycle,host_resume_ms_cycle,expert_hit_pct
+v4-1-a-profile,6,24.739,25.205,539.96,9.057,49.06,2.743,110.017,15.606,27.193,94.004
+v4-1-b-qa,6,24.123,25.54,521.605,9.042,46.338,2.642,108.665,14.721,27.622,94.302
+pooled,12,24.427,25.22,525.94,9.057,47.676,2.692,109.328,15.155,27.411,94.155

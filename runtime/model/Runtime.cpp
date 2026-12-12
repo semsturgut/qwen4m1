@@ -2090,9 +2090,10 @@ struct Runtime::Impl {
     // pipelined steps run (ops::AneFfn::firstStepRows).
     uint32_t rows = 0;
     for (const ModelBatchItem &item : items) rows += item.tokenCount;
-    const uint32_t firstRows = aneFfn ? aneFfn->firstStepRows(rows) : kPrefillRows;
+    const uint32_t chunkLimit = geometry.streamedExperts ? geometry.prefillChunkRows : kPrefillRows;
+    const uint32_t firstRows = aneFfn ? aneFfn->firstStepRows(rows) : chunkLimit;
     const auto full = [&](const PrefillChunk &chunk) {
-      return chunk.rows == (chunks.size() == 1 ? firstRows : kPrefillRows);
+      return chunk.rows == (chunks.size() == 1 ? firstRows : chunkLimit);
     };
     for (uint32_t lane = 0; lane < items.size(); ++lane) {
       const ModelBatchItem &item = items[lane];
@@ -2109,7 +2110,7 @@ struct Runtime::Impl {
         ModelBatchItem &part = sequence.part;
         part = item;
         part.logicalPosition = item.logicalPosition + offset;
-        part.tokenCount = std::min((chunks.size() == 1 ? firstRows : kPrefillRows) - chunk.rows,
+        part.tokenCount = std::min((chunks.size() == 1 ? firstRows : chunkLimit) - chunk.rows,
                                    item.tokenCount - offset);
         part.inputTokens = item.inputTokens.subspan(offset, part.tokenCount);
         part.stateCaptures.clear();
@@ -2193,6 +2194,7 @@ struct Runtime::Impl {
   // Neural Engine's split stopped. The chunk's inputs are written for that
   // history; the next prompt writes its own.
   void prepareLongestPrefill(const Request &entry, uint32_t rows) {
+    if (geometry.streamedExperts) rows = std::min(rows, geometry.prefillChunkRows);
     const uint32_t context = geometry.target.contextTokens(), history = context - rows;
     const std::vector<uint32_t> tokens(context);
     const std::vector<uint32_t> pages((context + kv::kPageTokens - 1) / kv::kPageTokens);

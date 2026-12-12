@@ -183,7 +183,10 @@ std::optional<uint32_t> SlotRecycler::find(uint64_t key) const noexcept {
 void SlotRecycler::touch(uint32_t slot, uint64_t load, bool chunk) {
   lastLoad_[slot] = load;
   // A scan moves nothing; another use makes a key of T1 frequent.
-  if (chunk) return;
+  if (!chunk) promote(slot);
+}
+
+void SlotRecycler::promote(uint32_t slot) {
   unlink(slot);
   scan_[slot] = 0;
   append(slot, Frequent);

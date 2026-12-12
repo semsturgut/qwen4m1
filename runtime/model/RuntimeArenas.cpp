@@ -73,7 +73,8 @@ ops::AttentionWorkspace attentionWorkspace(const RuntimeGeometry &geometry, cons
 
 TargetRows prefillTargetRows(const RuntimeGeometry &geometry, const ops::ExecutionPlans &operators) {
   const QwenTargetGeometry &target = geometry.target;
-  TargetRows shape{.rows = kPrefillRows,
+  const uint32_t rows = geometry.streamedExperts ? geometry.prefillChunkRows : kPrefillRows;
+  TargetRows shape{.rows = rows,
                    .chunks = geometry.prefillChunks,
                    .chunkRows = geometry.prefillChunkRows,
                    .lanes = geometry.target.lanes,
@@ -82,7 +83,7 @@ TargetRows prefillTargetRows(const RuntimeGeometry &geometry, const ops::Executi
                    .attention = attentionWorkspace(geometry, operators, ops::StepKind::Prefill),
                    .moe = {}};
   if (target.ffnKind == QwenFfnKind::SparseMoe)
-    shape.moe = operators.moeWorkspace(target.moeShape(), target.moeRouterFormat, kPrefillRows, ops::StepKind::Prefill);
+    shape.moe = operators.moeWorkspace(target.moeShape(), target.moeRouterFormat, rows, ops::StepKind::Prefill);
   return shape;
 }
 

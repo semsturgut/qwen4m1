@@ -10,6 +10,8 @@
 
 #include <array>
 #include <cstdint>
+#include <cstdlib>
+#include <cstring>
 #include <optional>
 #include <string>
 
@@ -93,7 +95,14 @@ struct StreamedMemoryPlan final {
 // floor: all of them where the run's KV can spill, which gives memory back
 // instead while every chunk the store gives up costs expert reads from the
 // SSD until it regrows; otherwise model::kExpertFloorShare (0.85).
-[[nodiscard]] constexpr double expertFloorShare(bool spills) noexcept {
+[[nodiscard]] inline double expertFloorShare(bool spills) noexcept {
+  // The M1 experimental single-lane profile can release the final 8%
+  // under pressure. Both startup and the post-load plan use this floor.
+  static const bool elastic = [] {
+    const char *value = std::getenv("Q4_ELASTIC");
+    return value && std::strcmp(value, "1") == 0;
+  }();
+  if (spills && elastic) return 0.92;
   return spills ? 1.0 : model::kExpertFloorShare;
 }
 

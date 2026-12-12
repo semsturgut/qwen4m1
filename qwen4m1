@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+script=$0
+while [ -L "$script" ]; do
+    link=$(readlink "$script")
+    case "$link" in /*) script=$link ;; *) script=$(dirname "$script")/$link ;; esac
+done
+here=$(CDPATH= cd -P -- "$(dirname "$script")" && pwd)
+release=${SPLASH_M1_RELEASE:-"$here/frontend"}
+if [ ! -x "$release/python/bin/python3" ]; then
+    release=${SPLASH_M1_RELEASE:-"$HOME/Library/Application Support/Splash-M1/1.8.0-m1"}
+fi
+if [ ! -x "$release/python/bin/python3" ]; then
+    echo "Missing Splash-M1 1.8.0-m1 frontend. Run install.sh or set SPLASH_M1_RELEASE." >&2
+    exit 1
+fi
+exec "$release/python/bin/python3" -I -B -u "$here/m1/start.py" "$release" "$@"

@@ -122,6 +122,7 @@ struct QwenTargetGeometry final : QwenTargetDimensions {
   // and a target's own scratch hold, as its start chose them
   // (RuntimeResourcesConfig::lanes).
   uint32_t lanes = ExecutionLimits::defaultLanes;
+  uint32_t prefillRowLimit = ExecutionLimits::prefillTokenBudget;
   // Whether a lane's history may pass the QSA selection's sharding threshold
   // in the context the runtime serves, where a decode step's scratch holds
   // the sharded passes': its start's plan decides it from that context

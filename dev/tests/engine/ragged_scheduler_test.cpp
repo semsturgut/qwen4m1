@@ -1942,6 +1942,15 @@ void testIsolatedPrefillStaysWithinItsBound() {
 // past a multiple of 64 (40 run as 32, 200 as 192, 150 as 128 under a split
 // from 304 rows), which one the split takes (328) does not.
 void testAlignedPrefillLeavesItsTail() {
+  // Qwen4-M1: avoid paying a second traversal of streamed experts for
+  // the partial tail. Stay inside the scheduler's command cap.
+  for (const uint32_t prompt : {33u, 40u, 44u, 48u, 70u, 88u, 95u, 96u, 136u, 288u, 2048u, 2049u}) {
+    Sim sim(test::k35BStudio18G, {.limits = limits(), .tailAlignment = 128});
+    sim.lane(1, 0, prompt);
+    require(rowsOf(sim.plan()) == std::min(prompt, kChunk),
+            "streamed tail split or cap exceeded for " + std::to_string(prompt));
+  }
+
   struct Case final {
     uint32_t prompt, alignment, leastRows, rows;
   };

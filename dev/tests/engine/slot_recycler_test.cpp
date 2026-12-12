@@ -389,6 +389,17 @@ void claimsAllocateNothing() {
 
 int main() {
   try {
+    {
+      SlotRecycler slots(2);
+      const auto a = slots.claim(101, 1, false);
+      const auto b = slots.claim(102, 1, false);
+      const auto before = allocations;
+      slots.promote(a);
+      const bool unchanged = before == allocations && slots.pinned(a, 1) && !slots.pinned(a, 2);
+      require(unchanged, "a hint allocated or changed the pin");
+      require(slots.claim(103, 2, false) == b && slots.find(101) == a, "hint lost the repeated prompt key");
+      require(slots.claim(104, 2, false) == a, "hint pinned a key against demand");
+    }
     neverTakesTheLoadsOwn();
     freeSlotsFirst();
     findsWhatItHolds();
