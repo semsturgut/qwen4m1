@@ -52,3 +52,9 @@ python3 m1/tests/sync.py build/sync/engine.log
 ```
 
 Each sample covers a host step with a concurrent GPU command. The report prints mean microseconds per sample. The first interval measures GPU restart relative to CPU completion. The second starts after both the concurrent GPU work and CPU work have finished. The last measures host work extending beyond GPU completion. These are timing estimates and can include scheduling and wake-up latency. They are not additive. Leave the environment variable unset for throughput tests.
+
+### M1 synchronization trace
+
+A separate source build ran the English suite with `Q4_SYNC_PROFILE=1` on a 16 GiB M1. Across 8,080 concurrent host steps, including warmup and prefill, the mean interval from CPU completion to GPU restart was 855.3 µs. Only 60.7 µs on average followed completion of both dependencies. Host work extended 220.3 µs past GPU completion on average.
+
+Treating the entire 855.3 µs as removable would overstate the opportunity. Start by measuring host work on the critical path and the number of accepted tokens per cycle. The instrumented pass reached 27.13 pooled tokens/s. The difference from the packaged run shows why a single comparison cannot establish a small speedup. We exclude this diagnostic pass from the release table.

@@ -41,6 +41,24 @@ curl http://127.0.0.1:18190/v1/chat/completions \
 
 ## Benchmarks
 
+### 4.2.0-beta.2 on Apple M1
+
+We tested the installed [beta package](https://github.com/semsturgut/qwen4m1/releases/tag/v4.2.0-beta.2) on an eight-core GPU M1 with 16 GiB of unified memory. Each server ran alone with the same Unsloth UD-IQ2_XXS weights and ISTA BF16 table. After one warmup, each generated 96 tokens for each of six short English prompts. **128K was the configured capacity.** These requests used only short inputs.
+
+| Engine | Pooled tokens/s | Median tokens/s | Median TTFT | qwen4m1 TPS gain | qwen4m1 TTFT reduction |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| qwen4m1 4.2.0-beta.2 | 25.04 | 24.64 | 608.3 ms | Reference | Reference |
+| Splash-M1 1.8.0-m1, stock | 24.32 | 25.77 | 928.9 ms | +3.0% | +34.5% |
+| Unsloth llama.cpp b13146-mix-b2e591c | 4.99 | 5.15 | 5711.8 ms | +401.5% | +89.4% |
+
+Pooled throughput divides all timed tokens by total decode time. TTFT measures time to first visible text after startup. The last two columns compare the beta with each baseline. This single pass includes differences in draft models, KV formats and memory placement. Stock Splash-M1 had a higher median request rate. The beta finished the combined decode work sooner. Small gaps can change with system load or run order.
+
+[Raw measurements](m1/results/english) · [Commands and settings](m1/BENCHMARKS.md)
+
+The tuned Splash-M1 profile failed to start on three attempts under memory pressure. Unsloth ran at roughly one fifth of the beta's speed in this pass and was faster in earlier tests. See the run notes before extrapolating these results.
+
+In a separate [quality check](m1/tests/quality.py), the beta answered 10 of 12 questions correctly. It missed a Python slice and a production-rate problem. The required tool call passed. Only the beta ran this check.
+
 ### Historical comparison on Apple M1
 
 Apple M1, eight GPU cores, 16 GiB unified memory. Each engine ran separately using the same Unsloth UD-IQ2_XXS target and BF16 table, 131,072-token capacity, one warmup, six short English and Turkish prompts, 96 generated tokens per request, temperature zero and thinking off. The following numbers are **request medians from the earlier V2 build**. They describe short prompts with no input reuse.

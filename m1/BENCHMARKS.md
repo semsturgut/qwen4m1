@@ -64,3 +64,21 @@ python3 m1/tests/summarize.py qwen4m1.csv stock.csv tuned.csv unsloth.csv
 Each request contributes 95 timed tokens, measured between the first nonblank content and final content events. Pooled speed divides total timed tokens by total elapsed decode time, using the per-request rates rounded to two decimals. Median TTFT excludes startup. A blank cache field means the backend did not report a value. Different templates may change prompt counts. A single pass is descriptive. Repeat in reverse order to check thermal and background effects.
 
 The historical V2 data used different prompt languages. The layer benchmark uses synthetic routing. Neither is a direct comparison to this English suite.
+
+## Published 4.2.0-beta.2 run
+
+The [six rows per engine](results/english) came from one pass in this order — installed beta, stock Splash-M1, then Unsloth llama.cpp. The beta also ran a CLI check and a quality check after its timed requests. Stock Splash-M1 logged insufficient free memory to prepare its three- and four-lane pipelines at startup. All measured requests ran sequentially. The servers used fresh application caches, while macOS could retain file pages across runs.
+
+From the repository root, reproduce the table with Python 3.
+
+```sh
+python3 m1/tests/summarize.py m1/results/english/eng-qwen4m1.csv \
+  m1/results/english/eng-stock.csv \
+  m1/results/english/eng-unsloth.csv
+```
+
+The stock server had a higher median per-request rate than the beta. Its slower requests took enough time to lower its pooled rate. The pooled rate answers how long the whole set took to decode, excluding first-token latency.
+
+All 18 requests reported zero cached input tokens. Prompt lengths matched across engines. A system-wide swap snapshot during the Unsloth run showed about 3 GiB in use. This is a system total across applications and does not measure the server's own memory footprint. Unsloth performed substantially better on the earlier mixed-language suite. Results on other Macs or under different memory pressure may vary.
+
+Tuned Splash-M1 failed during warmup on three attempts. The macOS reserve was 1,638 MiB and the server reported 1,503, 1,583 and 1,517 MiB reclaimable. We kept the reserve intact and omitted that profile from this pass. Its historical results remain available in the README.

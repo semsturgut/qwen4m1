@@ -1,0 +1,7 @@
+engine,case,input,output,cached,ttft_ms,decode_tps
+stock,0,42,96,0,614.92,25.73
+stock,1,44,96,0,912.58,23.64
+stock,2,44,96,0,1012.31,19.57
+stock,3,44,96,0,982.83,25.81
+stock,4,41,96,0,945.29,25.89
+stock,5,44,96,0,905.78,26.97
