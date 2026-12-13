@@ -1,4 +1,8 @@
-# Roadmap
+# V2 release policy
+
+V2 is the current release and default engine. Further optimization work is paused. The following experiments are retained for reference.
+
+## Archived roadmap
 
 Our priority order is sustained token throughput, time to first visible token, memory use, then task quality. Each experiment keeps target verification enabled. We aim to retain the Q2 profile and 131,072-token capacity.
 
@@ -43,4 +47,4 @@ If the existing engine remains faster or fits better, evaluate these experiments
 
 ## What to retain after the V2 comparison
 
-Keep V2 as the speed reference for Swift. Continue development on the current branch with the staging fix, synchronization measurements and CLI intact. The [512-token runs](m1/results/long) favor V2 for latency and throughput, and 4.2 for memory and expert read volume. To isolate the cause, vary the verification threshold, elastic expert allocation and two-row Metal path independently on the same build. Check correctness and memory pressure alongside throughput. Before choosing a default for agent work, repeat with long input histories, tool calls and cache reuse at 8K, 32K and near 128K.
+Keep V2 as the speed reference for Swift. The 4.2 tag preserves the staging fix and synchronization measurements for future reference. The [512-token runs](m1/results/long) favor V2 for latency and throughput, and 4.2 for memory and expert read volume. To isolate the cause, vary the verification threshold, elastic expert allocation and two-row Metal path independently on the same build. Check correctness and memory pressure alongside throughput. Before choosing a default for agent work, repeat with long input histories, tool calls and cache reuse at 8K, 32K and near 128K.

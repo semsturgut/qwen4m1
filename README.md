@@ -2,15 +2,15 @@
 
 Run **Qwen4-35B-A3B on a 16 GiB Apple M1 Mac** from your terminal. qwen4m1 streams expert weights from SSD, uses Metal for inference and serves one conversation at a time through a local OpenAI-compatible API.
 
-**30.28 tokens/s on four 512-token coding responses** with Swift IQ2_XXS and vision enabled on the earlier V2 engine. V2 averaged **24.82 tokens/s** across five short-prompt runs. The installer ships **4.2.0-beta.2**, which used less memory in both tests. [Compare builds](#benchmarks).
+**30.28 tokens/s on four 512-token coding responses** with Swift IQ2_XXS and vision enabled on the V2 engine. V2 averaged **24.82 tokens/s** across five short-prompt runs. The [latest release](https://github.com/semsturgut/qwen4m1/releases/latest) and installer use **V2 (2.0.0)**. [Compare builds](#benchmarks).
 
 [Quick install](#quick-install) · [Benchmarks](#benchmarks) · [Experiments](m1/EXPERIMENTS.md) · [Roadmap](ROADMAP.md) · [License](LICENSE)
 
 ## Quick install
 
-Use **4.2.0-beta.2** or newer. The initial beta could exhaust expert staging space when a speculative read was still in flight. Rerun the installer to update the CLI. Existing model files are reused.
+Use **v2.0.0** even if you previously installed a higher-numbered experimental beta. Rerun the installer to switch the CLI to V2. Existing model files are reused. The default quick start uses Unsloth text inference. The Swift measurements below use a separate multimodal setup.
 
-The arm64 beta requires macOS 26.4 or later. The installer downloads two SHA-256-verified archives into a temporary directory, installs the engine and pinned Python frontend under `~/.local/share/qwen4m1`, and links the CLI into `~/.local/bin`. It requires no compiler or administrator privileges and leaves shell startup files alone.
+The arm64 package requires macOS 26.4 or later. The installer downloads two SHA-256-verified archives into a temporary directory, installs the engine and pinned Python frontend under `~/.local/share/qwen4m1`, and links the CLI into `~/.local/bin`. It requires no compiler or administrator privileges and leaves shell startup files alone.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/semsturgut/qwen4m1/main/install.sh -o /tmp/qwen4m1-install.sh && sh /tmp/qwen4m1-install.sh
@@ -41,11 +41,23 @@ curl http://127.0.0.1:18190/v1/chat/completions \
   -d '{"model":"unsloth/Qwen4-35B-A3B-GGUF:UD-IQ2_XXS","messages":[{"role":"user","content":"Explain a cache hit."}],"temperature":0,"max_tokens":128,"stream":true}'
 ```
 
+## Swift with images
+
+Use both IQ2_XXS shards from [Swift GGUF](https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B-GGUF/tree/660ec6cb76afef682697c24d03c331ee2d9c0d05/IQ2_XXS), the same repository’s [BF16 projector](https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B-GGUF/blob/660ec6cb76afef682697c24d03c331ee2d9c0d05/mmproj-BF16.gguf) and a local [DFlash2 snapshot](https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2/tree/162f0a55c9d0649a91eaf7d4514df15f6c5c95c8). Set SWIFT_DIR to the directory containing the two shards, MMPROJ to the projector file and DRAFT to the draft directory. Run this instead of the default Unsloth server.
+
+```sh
+qwen4m1 serve --model ukisai/Swift-Qwen4-35B-A3B-GGUF:IQ2_XXS \
+  --model-dir "$SWIFT_DIR" --mmproj "$MMPROJ" --draft-model "$DRAFT" \
+  --offline --host 127.0.0.1 --port 18190 --max-context 131072 \
+  --kv-format nvfp4 --default-reasoning-effort off --persistent-cache \
+  --cache-dir "$HOME/Library/Caches/qwen4m1-swift" --max-cache-disk 24GiB
+```
+
 ## Benchmarks
 
 ### Swift with images enabled on a 16 GiB M1
 
-The current installer ships **4.2.0-beta.2**. V2 and V3 are earlier experimental builds. The comparisons below use short text prompts with the vision encoder loaded. Each run also checked one image separately. We configured 128K capacity and did not fill that window.
+V2 is the current release. V3 and 4.2 are historical experiments. The comparisons below use short text prompts with the vision encoder loaded. Each run also checked one image separately. We configured 128K capacity and did not fill that window.
 
 | Swift IQ2_XXS | Mean TPS | Fastest request | Median TTFT | Mean process footprint |
 | --- | ---: | ---: | ---: | ---: |
@@ -147,8 +159,8 @@ With the longer historical workload, TPS85 delivered 24.50 pooled tokens/s again
 ## How it works
 
 - **Model layout.** The [Unsloth target](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF), [ISTA BF16 n-gram table](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF) and [RadixArk DFlash2 draft](https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2) are pinned in [m1/ud.py](m1/ud.py). Two local links pair the target with the table. Model licenses apply separately.
-- **Memory.** A 64 MiB row cache serves a roughly 41 GB table. Expert slots adapt to memory pressure. The engine budget is 10,400 MiB, with automatic weight placement, NVFP4 KV, BF16 state and a 131,072-token window. Memory pressure and swap can still affect speed.
-- **Decode.** The target verifies draft tokens. TPS85 scales the learned verification threshold by 0.85. The beta shares weight decoding across two active IQ2_XXS rows. Direct activation reads remain experimental and disabled by default.
+- **Memory.** A 64 MiB row cache serves a roughly 41 GB table. The engine budget is 10,400 MiB, with automatic weight placement, NVFP4 KV, BF16 state and a 131,072-token window. Memory pressure and swap can still affect speed.
+- **Decode.** The target verifies draft tokens. V2 selects verification width using its learned cost model. The experimental TPS85 override and two-row kernel belong to the archived beta.
 - **Scope.** This profile targets one text request at a time. Structured output and tool calling are available through the API. The model can still return incorrect code and arithmetic.
 
 ## Build from source
@@ -159,7 +171,7 @@ Use Xcode with the Metal toolchain and the [Splash-M1 1.8.0-m1 frontend](https:/
 git clone https://github.com/semsturgut/qwen4m1.git
 cd qwen4m1
 make -j4
-export SPLASH_M1_RELEASE="$HOME/.local/share/qwen4m1/v4.2.0-beta.2/frontend"
+export SPLASH_M1_RELEASE="$HOME/.local/share/qwen4m1/v2.0.0/frontend"
 ./qwen4m1 --version
 sh m1/tests/verify-m1.sh
 ```

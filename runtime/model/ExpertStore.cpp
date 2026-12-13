@@ -18,8 +18,6 @@
 #include <atomic>
 #include <cstring>
 #include <cstdlib>
-#include <cstdio>
-#include <chrono>
 #include <exception>
 #include <iomanip>
 #include <limits>
@@ -289,19 +287,12 @@ struct ExpertStore::Impl {
       return chunkLayout.first(live) - chunkLayout.first(chunkLayout.floorChunks);
     }
   };
-  std::array<uint64_t, 10> liveRows{};
   struct Block final {
     uint32_t size = 0;
     gguf::StreamedExperts experts;
     std::vector<uint32_t> slot; // each expert's, kNoSlot when not resident
     std::array<uint8_t, 256> promptHistory{};
     uint32_t sincePrompt = 0;
-    struct LayerStats {
-      uint64_t routes = 0, misses = 0, ahead = 0, used = 0, micros = 0;
-      double recent = 1.0;
-    };
-    std::array<LayerStats, 2> stats{};
-
     uint32_t resident = 0;      // the experts that have a slot
     // Its router, shared-expert gate and selection bias (bind), which
     // predict its routes.
@@ -336,16 +327,6 @@ struct ExpertStore::Impl {
   // pieces they took before it goes.
   ~Impl() {
     if (ahead.batch) readers->stop(*ahead.batch);
-    if (std::getenv("Q4_PROFILE")) {
-      for (size_t row = 1; row < liveRows.size(); ++row)
-        std::fprintf(stderr, "qwen4m1 decode tile %zu %llu\n", row, liveRows[row]);
-      for (size_t i = 0; i < blocks.size(); ++i)
-        for (size_t kind = 0; kind < 2; ++kind) {
-          const auto &v = blocks[i].stats[kind];
-          std::fprintf(stderr, "V3layer %zu %zu %llu %llu %llu %llu %llu\n", i, kind,
-                      v.routes, v.misses, v.ahead, v.used, v.micros);
-        }
-    }
   }
 
   // Round `round` of the `rounds` of block `block`'s load (addLoad) of `rows`
@@ -558,12 +539,6 @@ void ExpertStore::Impl::route(uint32_t index, std::span<const std::span<const Mo
   const bool retain = shape.experts == 256 && shape.hiddenSize == 2048 && shape.expertsPerToken == 8 &&
                       m1Profile();
   const bool prompt = retain && !chunk && &use == &counters.uses[static_cast<size_t>(LoadUse::Prefill)];
-  static const bool adjust = m1Profile() && !std::getenv("Q4_BASE");
-  // Refresh frequently missed layers more often, without partitioning
-  // the pool or pinning a slot against actual demand.
-  const auto &profile = block.stats[1];
-  const uint32_t period = adjust && profile.routes > 128 ?
-      (profile.recent > 1.6 ? 5 : profile.recent < 0.65 ? 10 : 8) : 8;
   if (chunk && retain) {
     block.promptHistory.fill(0);
     block.sincePrompt = 0;
@@ -571,7 +546,7 @@ void ExpertStore::Impl::route(uint32_t index, std::span<const std::span<const Mo
   if (prompt) {
     for (auto &h : block.promptHistory) h = (h << 1) & 15;
     block.sincePrompt = 0;
-  } else if (retain && !chunk && block.sincePrompt < 64 && ++block.sincePrompt % period == 0) {
+  } else if (retain && !chunk && block.sincePrompt < 64 && ++block.sincePrompt % 8 == 0) {
     for (uint32_t e = 0; e < shape.experts; ++e) {
       const auto h = block.promptHistory[e];
       if ((h & (h - 1)) && block.slot[e] != kNoSlot)
@@ -584,9 +559,6 @@ void ExpertStore::Impl::route(uint32_t index, std::span<const std::span<const Mo
     for (const MoeTileDescriptor &tile : tiles) {
       // The shared expert's tiles (ids experts on) route nothing.
       const uint32_t expert = tile.expert;
-      static const bool profileRows = std::getenv("Q4_PROFILE") != nullptr;
-      if (profileRows && expert < shape.experts && &use == &counters.uses[1])
-        ++liveRows[std::min<size_t>(tile.rows, 9)];
       if (expert >= shape.experts || routedIn[expert] == serial) continue;
       routedIn[expert] = serial;
       if (prompt) block.promptHistory[expert] |= 1;
@@ -698,8 +670,6 @@ void ExpertStore::Impl::stage(uint32_t index, uint32_t capacity, ExpertStoreStat
   // places of the others.
   const std::vector<Piece> &aheadPieces = ahead.reads.pieces;
   const SsdReaders::Batch *batch = ahead.batch.get();
-  uint32_t held = 0;
-  constexpr uint8_t kReadingAhead = 2;
   const auto reading = [&](size_t piece) { return piece < batch->taken() && !batch->ended(piece); };
   for (size_t piece = 0, end = 0; batch && piece < aheadPieces.size(); piece = end) {
     const uint32_t at = aheadPieces[piece].group;
@@ -712,10 +682,7 @@ void ExpertStore::Impl::stage(uint32_t index, uint32_t capacity, ExpertStoreStat
       ended = ended && !reading(rest);
     }
     if (!ended) {
-      // The requested groups have already waited for all their pieces.
-      // Only an unrelated read can still own this place.
-      taken[group.place] = kReadingAhead;
-      ++held;
+      taken[group.place] = 1;
       continue;
     }
     countAhead(at, piece, end);
@@ -735,15 +702,6 @@ void ExpertStore::Impl::stage(uint32_t index, uint32_t capacity, ExpertStoreStat
   }
   const uint64_t left = std::ranges::count_if(pending, [&](const auto &entry) { return waiting[entry.first]; });
   const uint64_t due = std::max<uint64_t>(staged.size(), std::min<uint64_t>(capacity, staged.size() + left));
-  // A compact prefill round can need every staging place. A halted reader
-  // still owns its destination until completion. Drain only when those
-  // outstanding reads would prevent staging this round's required experts.
-  if (due + held > places.count) {
-    retireAhead();
-    std::ranges::replace(taken, kReadingAhead, uint8_t{0});
-    static const bool profileStaging = std::getenv("Q4_PROFILE") != nullptr;
-    if (profileStaging) std::fprintf(stderr, "qwen4m1 drained %u speculative places\n", held);
-  }
   uint32_t place = 0;
   for (size_t at = 0; at < pending.size() && staged.size() < due;) {
     if (!waiting[pending[at].first]) {
@@ -873,8 +831,6 @@ void ExpertStore::Impl::countAhead(size_t group, size_t from, size_t to) {
     }
   }
   ahead.use->readAhead += whole;
-  const auto layer = ahead.reads.groups[group].block;
-  if (layer < blocks.size()) blocks[layer].stats[ahead.use == &counters.uses[1]].ahead += whole;
 }
 
 // Ends the read-ahead once its readers ended the pieces they took; what it
@@ -1147,9 +1103,6 @@ void ExpertStore::Impl::load(uint32_t index, LoadUse loadUse, uint32_t rows, boo
   staged.clear();
   if (!failure.empty()) throw std::runtime_error("expert store failed earlier: " + failure);
   ExpertStoreStats::Use &use = counters.uses[static_cast<size_t>(loadUse)];
-  auto &meter = blocks[index].stats[static_cast<size_t>(loadUse)];
-  const auto t0 = std::chrono::steady_clock::now();
-  const auto hits0 = use.prefetched, reads0 = use.read, routes0 = use.routed;
   try {
     if (round == 0) {
       // A load whose later rounds did not run (its command failed, which ends
@@ -1177,11 +1130,6 @@ void ExpertStore::Impl::load(uint32_t index, LoadUse loadUse, uint32_t rows, boo
     // The read-ahead halts: its readers take no more pieces.
     if (ahead.batch) readers->halt(*ahead.batch);
     stage(index, roundPlaces(rows), use);
-    meter.micros += std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-t0).count();
-    meter.used += use.prefetched - hits0;
-    meter.misses += use.read - reads0;
-    meter.routes += use.routed - routes0;
-    if (!round) meter.recent += 0.125 * (double(use.read - reads0) - meter.recent);
     // Once the round is staged, what comes next is read ahead while the GPU
     // repacks it: the load's experts still waiting, else the next block's
     // likely experts.
@@ -1199,15 +1147,6 @@ void ExpertStore::Impl::load(uint32_t index, LoadUse loadUse, uint32_t rows, boo
       std::vector<uint32_t> experts;
       for (const uint32_t expert : predictedExperts(rows, routed))
         if (blocks[index + 1].slot[expert] == kNoSlot) experts.push_back(expert);
-      static const bool adaptive = m1Profile() && !std::getenv("Q4_BASE");
-      if (adaptive && shape.experts == 256 && loadUse == LoadUse::Decode) {
-        // Only speculate on the next layer. Never limit its demand reads.
-        const auto &next = blocks[index + 1];
-        const auto &history = next.stats[1];
-        const bool precise = history.ahead < 32 || history.used * 3 >= history.ahead;
-        const size_t limit = std::clamp<size_t>(size_t(history.recent + 0.75) + precise, 1, 5);
-        if (experts.size() > limit) experts.resize(limit);
-      }
       planAhead(index + 1, experts, use);
     }
   } catch (const std::exception &error) {
@@ -1269,15 +1208,6 @@ ExpertStore::ExpertStore(metal::MetalBackend &backend, StreamedBlocks streamed, 
   const auto slotsAt = [&](uint32_t size, double share) {
     const uint64_t all = uint64_t{impl.sizes[size].blocks} * shape.experts;
     if (!impl.sizes[size].streams) return all;
-    // Balance storage by byte cost for Qwen4. Keep the cap monotone,
-    // reserving enough for any single block even at the smallest budget.
-    static const bool balance = m1Profile() && !std::getenv("Q4_BASE");
-    if (balance && shape.experts == 256 && shape.hiddenSize == 2048 && blocks == 40) {
-      const auto &layout = impl.sizes[size].layout;
-      const double slot = double(arenaBytes(layout, 256)) / 256.;
-      const double weight = std::clamp(920000. / slot, 0.84, 1.1);
-      share = std::clamp(share + share * (1. - share) * (weight - 1.) * 2., 0., 1.);
-    }
     return std::clamp<uint64_t>(static_cast<uint64_t>(share * double(all)), shape.experts, all);
   };
   const auto bytesAt = [&](double share) {

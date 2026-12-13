@@ -312,26 +312,14 @@ struct FmtIQ2XXS {
   static Payload load(device uchar *p0, device uchar *) { return {*((device uint2 *)p0)}; }
   static Meta loadMeta(device uchar *m) { return *((device ushort *)m); }
   static Chunk chunk(Payload w, ushort c) {
-    // M1: select both low nibbles directly. Only the upper pair needs
-    // parity expansion. The two entries share one group coefficient.
-    const uint pair = c >> 1, ids = w.a.x >> (8u * pair);
-    const uint signWord = w.a.y >> (7u * pair);
-    const uint2 raw = uint2(signWord, signWord >> 14) & 127u;
-    const uint2 upper = (raw >> 4) | ((popcount(raw) & 1u) << 3);
-    const uint2 bits = (c & 1) ? upper : (raw & 15u);
-    return (ids & 255u) | ((ids >> 8) & 0xff00u) | (bits.x << 16) | (bits.y << 20) |
-           (uint(c & 1) << 24) | (w.a.y & 0xf0000000u);
+    const uint l = 8u * (c >> 1);
+    return ((w.a.x >> l) & 0xFF) | ((w.a.x >> (l + 16)) & 0xFF) << 8 | quant_chunk_signs7(w.a.y, c) << 16 | uint(c & 1) << 24 |
+           (w.a.y & 0xF0000000u);
   }
   static Chunk loadChunk(device uchar *p0, device uchar *p1, ushort c) { return chunk(load(p0, p1), c); }
-  static uint2 grid(Chunk q) {
-    const uint halfIndex = (q >> 24) & 1;
-    return uint2(as_type<uint2>(kIQ2XXSGrid[q & 255])[halfIndex],
-                 as_type<uint2>(kIQ2XXSGrid[(q >> 8) & 255])[halfIndex]);
-  }
-  static uint signs(Chunk q) { return (q >> 16) & 255; }
-  static QuantCoef coef(Meta mt, Chunk q) {
-    return {float2(float(as_type<half>(mt)) * float(1u + 2u * (q >> 28)) * 0.125f)};
-  }
+  static uint2 grid(Chunk q) { return quant_grid8(kIQ2XXSGrid[q & 0xFF], kIQ2XXSGrid[(q >> 8) & 0xFF], (q >> 24) & 1); }
+  static uint signs(Chunk q) { return (q >> 16) & 0xFF; }
+  static QuantCoef coef(Meta mt, Chunk q) { return quant_iq2_coef(mt, (q >> 28) * 0x11u); }
 };
 // IQ2_XS: plane0 the group's four 16-bit entries, entry l (elements 8l..8l+7) a 9-bit grid index and a 7-bit sign
 // index; plane1 its scales byte, the scale of the first 16 elements in bits 0..3 and of the others in 4..7; meta half

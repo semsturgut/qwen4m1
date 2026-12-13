@@ -12,7 +12,7 @@ release = Path(sys.argv[1]).resolve()
 sys.path[:0] = [str(ROOT / "m1"), str(release)]
 import ud
 
-VERSION = "4.2.0-beta.2"
+VERSION = "2.0.0"
 if json.loads((release / "release.json").read_text())["version"] != "1.8.0-m1":
     raise SystemExit("qwen4m1 requires the Splash-M1 1.8.0-m1 frontend.")
 
@@ -121,8 +121,6 @@ def main(args):
         flag = "--max-concurrent-requests"
         if flag + "=1" in args or (flag in args and args[args.index(flag)+1:args.index(flag)+2] == ["1"]):
             os.environ["Q4_M1_V2"] = "1"
-            os.environ.setdefault("Q4_ELASTIC", "1")
-            os.environ.setdefault("Q4_VERIFY_PCT", "85")
     return launcher.main(args)
 
 

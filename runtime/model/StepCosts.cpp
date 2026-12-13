@@ -436,29 +436,7 @@ StepCosts::Choice CostLine::choose(std::span<const std::span<const float>> chanc
     const char *value = std::getenv("Q4_M1_V2");
     return value && std::strcmp(value, "1") == 0;
   }();
-  static const bool adaptive = m1 && !std::getenv("Q4_BASE");
-  float multiplier = m1 && lanes == 1 ? 0.55F : 1.F;
-  if (adaptive && lanes == 1 && !constrained) {
-    const Cost &recent = table(lanes, false);
-    if (recent.weight > 3 && recent.rows > recent.weight) {
-      const double accept = (recent.tokens - recent.weight) / (recent.rows - recent.weight);
-      const double ms = recent.time / recent.weight;
-      // Penalize speculative work on slow, low-yield cycles only.
-      multiplier = std::clamp(float(0.56 + (0.32 - accept) * 1.6 +
-                                  std::clamp((ms - 105.) / 400., -0.1, 0.18)), 0.25F, 1.15F);
-    }
-  }
-  // Tune speculative width for sustained generation, keeping target verification.
-  static const float fixedThreshold = [] {
-    const char *setting = std::getenv("Q4_VERIFY_PCT");
-    if (!setting) return 0.F;
-    char *end = nullptr;
-    const long pct = std::strtol(setting, &end, 10);
-    return *end == 0 && pct >= 5 && pct <= 200 ? float(pct) / 100.F : 0.F;
-  }();
-  if (m1 && lanes == 1 && !constrained && fixedThreshold > 0.F)
-    multiplier = fixedThreshold;
-  const float floor = this->floor(lanes, constrained) * multiplier;
+  const float floor = this->floor(lanes, constrained) * (m1 && lanes == 1 ? 0.55F : 1.F);
   if (holds.size() != chances.size())
     throw std::invalid_argument("a step's lanes hold no rows of their own");
   // Without a floor, a draft's block a lane.

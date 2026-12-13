@@ -1,5 +1,7 @@
 # M1 experiments
 
+These notes document earlier experiments. See the [4.2 beta source](https://github.com/semsturgut/qwen4m1/tree/v4.2.0-beta.2) for its diagnostic flags. The current stable release uses V2.
+
 ## 4.0 · Direct activation reads
 
 The optional Q4_DIRECT=1 path reads each activation through the original route indices. Eight routed experts and one shared slice give a stride of nine. It keeps the existing grouping and slot protection. Both resident experts and newly loaded experts use the same rule. The fast path requires eight-row MMA tiles, at most 16 input rows and compatible formats.

@@ -26,21 +26,6 @@ inline void load_inputs(RoutedInputPair pair, uint, uint k0, sgmatrix::Lane lane
 }
 }
 
-// qwen4m1 experiment: reuse a group's decoded IQ2_XXS weights for
-// both active rows. Keep the per-row accumulation order unchanged.
-template <class F, ushort Rows, bool Raw, class RowInput>
-inline void m1_column(RowInput row, uint rows, uint width, device uchar *w0,
-                      device uchar *w1, device uchar *meta, uint column, uint begin,
-                      uint end, threadgroup half2 *table, thread float (&sums)[Rows]) {
-  if constexpr (F::Id == GGUF_FMT_IQ2XXS && Rows == 2) {
-    if (rows == 2) {
-      column_dot_rows<F, Rows, Raw>(row, rows, width, w0, w1, meta, column, begin, end, table, sums);
-      return;
-    }
-  }
-  column_dot_rows_independent<F, Rows, Raw>(row, rows, width, w0, w1, meta, column, begin, end, table, sums);
-}
-
 template <uint Routes>
 inline auto moe_mma_inputs(device bfloat *input, device const uchar *routes, MoeTileDescriptor tile,
                            uint width, sgmatrix::Lane lane) {
@@ -127,7 +112,7 @@ inline void moe_mma_split_column(uint format, RowInput row_input, uint rows, uin
                                  uint lane, threadgroup half2 *table, thread float (&sums)[GGUF_COLUMN_ROWS]) {
   const uint groups = K / 32, which = lane / kSplitWidth;
   moe_mma_grid_column<Rows, Count>(format, [&](auto f) {
-    m1_column<decltype(f), GGUF_COLUMN_ROWS, true>(row_input, rows, K, s.w0, s.w1, s.meta,
+    column_dot_rows_independent<decltype(f), GGUF_COLUMN_ROWS, true>(row_input, rows, K, s.w0, s.w1, s.meta,
                                                         column + lane % kSplitWidth, which * groups / MOE_MMA_SPLIT,
                                                         (which + 1) * groups / MOE_MMA_SPLIT, table, sums);
   });
@@ -191,7 +176,7 @@ kernel void moe_expert_gguf_mma_down(device bfloat *input [[buffer(0)]], device 
     float sums[GGUF_COLUMN_ROWS];
     moe_mma_grid_column<Rows, 2>(s.format, [&](auto f) {
       quant_pair_table<decltype(f)>(tl, thread_index, GGUF_STAGED_THREADS);
-      m1_column<decltype(f), GGUF_COLUMN_ROWS, true>([&](uint r) { return x + ulong(r) * p.input_size; },
+      column_dot_rows_independent<decltype(f), GGUF_COLUMN_ROWS, true>([&](uint r) { return x + ulong(r) * p.input_size; },
                                                            tile.rows, p.input_size, s.w0, s.w1, s.meta,
                                                            origin + simd_lane, 0, p.input_size / 32, tl, sums);
     });
@@ -255,9 +240,8 @@ kernel void moe_expert_gguf_mma_gate_up(device bfloat *input [[buffer(0)]],
                                         device uchar *usmeta [[buffer(8)]], device bfloat *output [[buffer(9)]],
                                         device const uint *slots [[buffer(10)]],
                                         device const float *expert_scales [[buffer(11)]],
-                                        device const uint *routes [[buffer(12)]],
-                                        constant MoeGgufGateUpParams &p [[buffer(13)]],
-                                        constant ulong *chunks [[buffer(14)]],
+                                        constant MoeGgufGateUpParams &p [[buffer(12)]],
+                                        constant ulong *chunks [[buffer(13)]],
                                         uint2 group [[threadgroup_position_in_grid]],
                                         uint simd_lane [[thread_index_in_simdgroup]],
                                         uint simd_group [[simdgroup_index_in_threadgroup]]) {
@@ -273,7 +257,7 @@ kernel void moe_expert_gguf_mma_gate_up(device bfloat *input [[buffer(0)]],
                                                      p.up_routed_format, p.up_shared_format, slots, chunks,
                                                      p.floor_slots, p.chunk_slots, 1, usw0, usw1, usmeta);
   const uint K = p.input_size, N = p.output_size;
-  static_assert(!Routes || (Rows == 8 && Routes == 8 + Shared), "direct input uses one routed fragment");
+  static_assert(!Routes || (Rows == 8 && Shared == 0), "direct input uses one routed fragment");
   device bfloat *x = Routes ? input : input + ulong(tile.first_row) * K;
   const ulong out = ulong(tile.first_row) * N;
   // A split pass's MOE_MMA_SPLIT threadgroups (moe_mma_split_format): the first runs an MMA tile, and of a column
@@ -287,7 +271,7 @@ kernel void moe_expert_gguf_mma_gate_up(device bfloat *input [[buffer(0)]],
   // tiles take the column tile only where both projections' formats run it on the grid path.
   const auto row_input = [&](uint r) -> device const bfloat * {
     if constexpr (Routes)
-      return input + ulong(routes[tile.first_row + r] / Routes) * K;
+      return input + ulong(reinterpret_cast<device const uint *>(gsw0)[tile.first_row + r] / Routes) * K;
     else
       return x + ulong(r) * K;
   };
@@ -362,7 +346,7 @@ kernel void moe_expert_gguf_mma_gate_up(device bfloat *input [[buffer(0)]],
                                                table, sums);
     } else if (on_grid) {
       moe_mma_grid_column<Rows, 4>(s.format, [&](auto f) {
-        m1_column<decltype(f), GGUF_COLUMN_ROWS, true>(row_input, tile.rows, K, s.w0, s.w1, s.meta,
+        column_dot_rows_independent<decltype(f), GGUF_COLUMN_ROWS, true>(row_input, tile.rows, K, s.w0, s.w1, s.meta,
                                                              origin + simd_lane, 0, K / 32, table, sums);
       });
     } else {
@@ -389,7 +373,7 @@ kernel void moe_expert_gguf_mma_gate_up(device bfloat *input [[buffer(0)]],
     return;
   }
   // Both simdgroups run the MMAs of the tile's live rows, which the tile gives them alike.
-  const auto inputs = moe_mma_inputs<Routes>(input, reinterpret_cast<device const uchar *>(routes), tile, K, l);
+  const auto inputs = moe_mma_inputs<Routes>(input, gsw0, tile, K, l);
   moe_mma_live_rows<Rows>(tile.rows, [&](auto fragments) {
     constexpr uint FM = decltype(fragments)::value;
     float2 acc[FN][FM];
@@ -413,7 +397,7 @@ kernel void moe_expert_gguf_mma_gate_up(device bfloat *input [[buffer(0)]],
 using MoeExpertGgufMmaGateUpKernel = void(device bfloat *, device const MoeTileDescriptor *, device const uint *,
                                           device uchar *, device uchar *, device uchar *, device uchar *,
                                           device uchar *, device uchar *, device bfloat *, device const uint *,
-                                          device const float *, device const uint *, constant MoeGgufGateUpParams &, constant ulong *, uint2, uint, uint);
+                                          device const float *, constant MoeGgufGateUpParams &, constant ulong *, uint2, uint, uint);
 #define MOE_MMA_GATE_UP(R)                                                                                      \
   template [[host_name("moe_expert_gguf_mma_m" #R "_gate_up")]] kernel MoeExpertGgufMmaGateUpKernel            \
       moe_expert_gguf_mma_gate_up<R, 1, 1>;                                                                     \
@@ -426,13 +410,6 @@ using MoeExpertGgufMmaGateUpKernel = void(device bfloat *, device const MoeTileD
 MOE_MMA_GATE_UP(8)
 MOE_MMA_GATE_UP(32)
 #undef MOE_MMA_GATE_UP
-
-// qwen4m1: eight selected experts and the shared slice use a nine-route stride.
-// The shared planes keep their own bindings even on the direct path.
-template [[host_name("moe_expert_gguf_mma_m8_gate_up_routed9")]] kernel MoeExpertGgufMmaGateUpKernel
-    moe_expert_gguf_mma_gate_up<8, 1, 1, false, 9>;
-template [[host_name("moe_expert_gguf_mma_m8_gate_up_mixed_routed9")]] kernel MoeExpertGgufMmaGateUpKernel
-    moe_expert_gguf_mma_gate_up<8, 2, 1, false, 9>;
 
 template [[host_name("moe_expert_gguf_mma_m8_gate_up_s0_softcap4_25")]] kernel MoeExpertGgufMmaGateUpKernel
     moe_expert_gguf_mma_gate_up<8, 1, 0, true>;

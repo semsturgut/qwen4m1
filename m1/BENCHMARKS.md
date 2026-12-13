@@ -103,7 +103,7 @@ For Swift use a source checkout and the two matching shards from [UkisAI](https:
   --max-cache-disk 24GiB
 ```
 
-The packaged beta predates automatic settings for these Swift identifiers. The model and table both change in this comparison. It cannot isolate the effect of training or quantization.
+The earlier beta required manual Swift settings. Version 2.0.0 detects these Swift identifiers automatically. The model and table both change in this comparison. It cannot isolate the effect of training or quantization.
 
 ## Swift rollback check on M1
 

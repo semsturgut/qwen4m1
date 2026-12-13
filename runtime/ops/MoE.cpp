@@ -9,8 +9,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cstdlib>
-#include <cstdio>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -140,28 +138,6 @@ std::array<uint32_t, Count> passFormats(std::array<uint32_t, Count> formats) {
 // its input rows in place through the grouped routes (MoeGgufGateUpParams),
 // then down to expertOutput (moe_expert_gguf_m<rows>_down), each times its
 // experts' scales (BlockMoeWeights::expertScales).
-// qwen4m1: keep routing and slot protection intact. Only bypass the
-// activation copy for the supported MMA geometry and column formats.
-bool directStream(const BlockMoeWeights &w, const MoePlan &plan) {
-  static const bool enabled = [] {
-    const auto *mode = std::getenv("Q4_DIRECT");
-    return mode && std::string_view(mode) == "1";
-  }();
-  const auto shape = plan.shape();
-  if (!enabled || !w.stream || plan.configuration().ggufTile != MoeGgufTile::Mma ||
-      plan.tileRows() != 8 || plan.rows() > 16 || shape.hiddenSize != 2048 ||
-      shape.experts != 256 || shape.expertsPerToken != 8 || shape.sharedSlices != 1 ||
-      shape.expertIntermediateSize != 512 || shape.gateSoftcap || shape.upSoftcap) return false;
-  for (auto format : {w.gate.routed.formatId, w.gate.shared.formatId, w.up.routed.formatId, w.up.shared.formatId})
-    if (format == GGUF_FMT_Q20 || !moe_mma_column_format(format, 8)) return false;
-  static const bool logged = [] {
-    if (std::getenv("Q4_PROFILE")) std::fprintf(stderr, "qwen4m1 routed9 active\n");
-    return true;
-  }();
-  (void)logged;
-  return true;
-}
-
 void addExperts(metal::CommandGraph &graph, const MoeBuffers &buffers, const BlockMoeWeights &weights,
                 const metal::MetalBuffer &slots, const MoePlan &plan, const MoeGroupParams &group, uint32_t range, bool direct = false) {
   const MoeScratch &scratch = buffers.scratch;
@@ -201,10 +177,11 @@ void addExperts(metal::CommandGraph &graph, const MoeBuffers &buffers, const Blo
   const std::string activation(compiledRouting(shape).activationSuffix);
   metal::BufferList gateUpBuffers{
       (direct || plan.narrow()) ? buffers.input : scratch.groupedInput, scratch.tileDescriptors, scratch.tileCount,
-      gate.shared.plane0, gate.shared.plane1Slot(), gate.shared.meta,
+      direct ? scratch.groupedRoutes : gate.shared.plane0, gate.shared.plane1Slot(), gate.shared.meta,
       up.shared.plane0, up.shared.plane1Slot(), up.shared.meta, scratch.expertIntermediate, slots, weights.expertScales};
-  gateUpBuffers.push_back(scratch.groupedRoutes);
-  graph.add(kernel(gateUpPartitions) + (mixed ? "_gate_up_mixed" : "_gate_up") + slices + activation + (direct ? (shape.sharedSlices ? "_routed9" : "_routed8") : ""),
+  // Only staged kernels bind grouped routes in a separate slot.
+  if (!mma) gateUpBuffers.push_back(scratch.groupedRoutes);
+  graph.add(kernel(gateUpPartitions) + (mixed ? "_gate_up_mixed" : "_gate_up") + slices + activation + (direct ? "_routed8" : ""),
             std::move(gateUpBuffers),
             MoeGgufGateUpParams{hidden, intermediate, shape.experts, gate.routed.formatId, gate.shared.formatId,
                                 up.routed.formatId, up.shared.formatId, floorSlots, chunkSlots, range,
@@ -403,10 +380,9 @@ void MoE::addRouting(metal::CommandGraph &graph, const MoeBuffers &buffers, cons
 void MoE::addResident(metal::CommandGraph &graph, const MoeBuffers &buffers,
                       const BlockMoeWeights &weights, const MoePlan &plan) {
   if (!weights.stream) throw std::invalid_argument("a resident MoE block's experts run after its routing alone");
-  const bool direct = directStream(weights, plan);
-  if (!direct) addGather(graph, buffers, plan);
+  addGather(graph, buffers, plan);
   addExperts(graph, buffers, weights, buffers.scratch.expertSlots, plan, groupParams(plan, weights),
-             MOE_TILES_RESIDENT, direct);
+             MOE_TILES_RESIDENT);
 }
 
 // A streamed block's passes over the experts its load brought, on the load
@@ -417,7 +393,7 @@ void MoE::addRouted(metal::CommandGraph &graph, const MoeBuffers &buffers,
                     const MoeCombineConvolution *convolution) {
   const MoeGroupParams group = groupParams(plan, weights);
   if (weights.stream) {
-    addExperts(graph, buffers, weights, weights.loadSlotTable, plan, group, MOE_TILES_LOADED, directStream(weights, plan));
+    addExperts(graph, buffers, weights, weights.loadSlotTable, plan, group, MOE_TILES_LOADED);
   } else if (plan.configuration().int8Passes) {
     addInt8Experts(graph, buffers, weights, plan);
   } else {
