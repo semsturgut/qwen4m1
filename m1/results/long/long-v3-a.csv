@@ -1,0 +1,3 @@
+version,case,input,cached,output,tps,ttft_s,total_s,expert_bytes,footprint,slots,thermal,pressure
+v3-a,0,50,0,512,28.19,0.80214,18.92612,24866684928,9185431152,4808,nominal,warning
+v3-a,1,43,0,512,29.54,0.88386,18.18265,26346078208,9185398384,4808,nominal,warning

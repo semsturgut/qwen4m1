@@ -2,7 +2,7 @@
 
 Run **Qwen4-35B-A3B on a 16 GiB Apple M1 Mac** from your terminal. qwen4m1 streams expert weights from SSD, uses Metal for inference and serves one conversation at a time through a local OpenAI-compatible API.
 
-In the stock Splash comparison, the packaged beta delivered **31.33 tokens/s on the fastest full request · 25.21 tokens/s pooled · 608 ms median time to first token** on short prompts. The server used up to **8.43 GiB** in our process samples.
+**30.28 tokens/s on four 512-token coding responses** with Swift IQ2_XXS and vision enabled on the earlier V2 engine. V2 averaged **24.82 tokens/s** across five short-prompt runs. The installer ships **4.2.0-beta.2**, which used less memory in both tests. [Compare builds](#benchmarks).
 
 [Quick install](#quick-install) · [Benchmarks](#benchmarks) · [Experiments](m1/EXPERIMENTS.md) · [Roadmap](ROADMAP.md) · [License](LICENSE)
 
@@ -43,7 +43,42 @@ curl http://127.0.0.1:18190/v1/chat/completions \
 
 ## Benchmarks
 
-### Swift vs Unsloth on qwen4m1
+### Swift with images enabled on a 16 GiB M1
+
+The current installer ships **4.2.0-beta.2**. V2 and V3 are earlier experimental builds. The comparisons below use short text prompts with the vision encoder loaded. Each run also checked one image separately. We configured 128K capacity and did not fill that window.
+
+| Swift IQ2_XXS | Mean TPS | Fastest request | Median TTFT | Mean process footprint |
+| --- | ---: | ---: | ---: | ---: |
+| V2 | **24.82** | **33.68** | **595 ms** | 8.90 GiB |
+| V3 | 24.54 | 30.81 | 699 ms | **8.55 GiB** |
+| 4.2 beta 2 | 22.66 | 32.96 | 683 ms | 8.60 GiB |
+
+Each row averages five runs of six requests, each generating 96 tokens. V2 had the lowest first-token latency. V3 used less memory and its five throughput results varied least. Removing the round with elevated thermal state puts V3 just ahead of V2. [Five-round data and caveats](m1/BENCHMARKS.md#five-rounds-with-swift-images-enabled)
+
+### V2 vs original Splash-M1 with images enabled
+
+In a separate comparison we matched memory limits and single-request settings on both engines. V2 delivered **7.2% higher throughput and 45.4% lower median TTFT** on Swift. On Unsloth the gains were 2.8% and 38.9%, respectively.
+
+| Model | V2 TPS | Splash TPS | V2 TTFT | Splash TTFT |
+| --- | ---: | ---: | ---: | ---: |
+| Swift IQ2_XXS | 25.50 | 23.79 | 567 ms | 1,037 ms |
+| Unsloth UD-IQ2_XXS | 24.69 | 24.02 | 590 ms | 966 ms |
+
+**When do we see 30 TPS?** V2 reached that speed in 5 of 30 Swift requests in this comparison. All five were the Python word-frequency prompt. Its fastest full answer reached 32.42 TPS. The other five prompts stayed below 30 TPS in every run. [Per-request CSVs](m1/results/cross) · [Measurement method](m1/BENCHMARKS.md#swift-and-unsloth-across-two-multimodal-engines)
+
+### Longer coding responses with Swift and vision enabled
+
+Each build generated four 512-token answers across two launches in reverse order. Both prompts had short inputs. One asked for Python code and the other for SQL examples.
+
+| Build | Pooled TPS | Total time for four requests | Expert reads per token | Mean footprint |
+| --- | ---: | ---: | ---: | ---: |
+| V2 | **30.28** | **70.66 s** | 51.45 MB | 8.89 GiB |
+| V3 | 28.26 | 75.77 s | 47.53 MB | 8.66 GiB |
+| 4.2 beta 2 | 27.64 | 77.41 s | **47.20 MB** | **8.54 GiB** |
+
+V2 finished first in both orders. The 4.2 build used about 0.35 GiB less memory and requested 8.3% fewer expert bytes per token. OS caching affects physical disk traffic. Long chat histories and agent sessions still need separate tests. [Prompts and calculations](m1/BENCHMARKS.md#longer-swift-outputs-with-vision-enabled) · [Raw measurements](m1/results/long)
+
+### Earlier text-only results on 4.2 with Swift and Unsloth
 
 **35.40 TPS on the fastest Swift request and 28.90 TPS pooled** on the 16 GiB M1. We ran six short prompts twice per model in opposite orders. The same engine served all three targets with thinking disabled.
 
@@ -57,7 +92,7 @@ Swift IQ2_XXS gained 2.1% in pooled throughput over Unsloth and took about 15 ms
 
 [Swift setup and methodology](m1/BENCHMARKS.md#swift-and-unsloth-on-the-same-engine) · [Raw results](m1/results/swift)
 
-### Two passes on a 16 GiB M1
+### Text-only Unsloth on 4.2 and stock Splash-M1
 
 We ran the installed 4.2.0-beta.2 package and stock Splash-M1 in both orders. Each engine answered 12 short requests with 96 output tokens each and zero cached input tokens. Both had a 128K window. Full-window performance remains unmeasured.
 

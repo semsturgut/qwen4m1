@@ -40,3 +40,7 @@ If the existing engine remains faster or fits better, evaluate these experiments
 1. Compare confidence calibration and an early exit on unlikely drafts against the existing per-step cost model. Report time per accepted token on coding, prose and tool calls.
 2. Try a second branch only on ambiguous first tokens. Include extra expert reads and check recurrent state and KV rollback after rejection.
 3. Profile routing and gate/up fusion on resident expert hits. Keep the SSD path separate until we know how often routing must complete before a read can start.
+
+## What to retain after the V2 comparison
+
+Keep V2 as the speed reference for Swift. Continue development on the current branch with the staging fix, synchronization measurements and CLI intact. The [512-token runs](m1/results/long) favor V2 for latency and throughput, and 4.2 for memory and expert read volume. To isolate the cause, vary the verification threshold, elastic expert allocation and two-row Metal path independently on the same build. Check correctness and memory pressure alongside throughput. Before choosing a default for agent work, repeat with long input histories, tool calls and cache reuse at 8K, 32K and near 128K.

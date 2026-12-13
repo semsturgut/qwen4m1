@@ -143,3 +143,12 @@ Mean TPS averages five unrounded pooled rates. TTFT covers 30 short text request
 | D | Stock Swift | 23.79 | 32.06 | 1037 ms | 1.91 s | 8.89 |
 
 Order was ABDC, BCAD, CDBA, DACB, BDAC. Mean TPS averages the five unrounded pooled rates. Text TTFT covers all 30 requests per combination. Footprint was sampled after each text suite. V2 won all five Swift rounds and four Unsloth rounds. Short prompts and a single image fixture have limited predictive value for long agent sessions.
+
+## Longer Swift outputs with vision enabled
+
+The [six CSVs](results/long) cover separate launches in V2, V3, 4.2, 4.2, V3, V2 order. Each used the same model, projector and limits as the five-round comparison. We sent an eight-token warmup ("Say hello.") followed by two text prompts, temperature zero, thinking off, no cached prompt tokens. Each generated 512 tokens. These are longer outputs with short inputs. They do not measure long histories, tool use, sustained thermal load or correctness.
+
+1. Write a complete Python LRU cache with type hints, docstrings, and 15 detailed unit tests. Start with the code.
+2. Give 30 detailed examples of SQL join errors, each with a broken query and corrected query.
+
+Run `python3 -B m1/tests/review.py` from the repository root to recompute the short and long tables. For the longer responses, pooled speed divides 2,044 timed tokens by the sum of their decode durations estimated from rounded per-request rates. Wall time includes first-token latency and stream completion across all four requests, excluding startup and warmup. Expert MB/token uses the change in `streamed_experts.decode.read_bytes` divided by all 2,048 output tokens and one million. The operating system may serve these reads from memory. This counter cannot measure physical disk traffic or SSD wear. Mean process footprint uses four samples taken immediately after generation.
