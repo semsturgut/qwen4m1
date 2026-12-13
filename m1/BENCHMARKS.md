@@ -118,3 +118,15 @@ The packaged beta predates automatic settings for these Swift identifiers. The m
 | 4.2 B | On | 24.05 | 31.70 | 767 | 8.55 | 4808 |
 
 The two 4.2 vision runs pooled at 23.88 TPS. V3 is a useful control for isolating verification policy and Metal changes because it had the same slot count. Repeat with interleaved trials before changing the default. No older build ran text-only in this check.
+
+## Five rounds with Swift images enabled
+
+[Per-request rates, build IDs and telemetry](results/five) for 15 server launches on M1. Each launch used the Swift IQ2_XXS pair, Swift BF16 projector, DFlash2, a fresh cache, one lane, 10,400 MiB budget, 64 MiB PLE cache, NVFP4 KV, 128K capacity and thinking off. Run order was 2/3/4, 3/4/2, 4/2/3, 4/3/2, 3/2/4, where 4 denotes 4.2. Each server ran the English suite followed by a separate blue square recognition check. All 15 returned the correct color.
+
+| Version | Round 1 | 2 | 3 | 4 | 5 | Mean TPS | Median text TTFT | Mean footprint |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| V2 | 23.45 | 23.04 | 25.54 | 25.69 | 26.38 | 24.82 | 595 ms | 8.90 GiB |
+| V3 | 24.83 | 24.79 | 23.85 | 24.67 | 24.54 | 24.54 | 699 ms | 8.55 GiB |
+| 4.2 | 22.73 | 23.97 | 18.10 | 22.79 | 25.71 | 22.66 | 683 ms | 8.60 GiB |
+
+Mean TPS averages five unrounded pooled rates. TTFT covers 30 short text requests per build. Process footprint was sampled after each text suite. A background download stopped during round four. All runs started under memory pressure. The third 4.2 run started at fair thermal state. Excluding the entire third round yields 24.64, 24.71 and 23.80 TPS respectively. V2 and V3 are close enough that their throughput ranking depends on the sample.
