@@ -30,3 +30,13 @@ These estimates change one variable at a time. They are conditional calculations
 | Overlap expert reads with Metal | Routes missing the in-memory expert cache | Hiding 3–6 ms of a 112 ms cycle improves TPS by 2.8–5.7% at fixed yield. Cache hits leave less work to hide. |
 | Prefix reuse | Follow-up turns with the same tools and history | Reusing 75% of a prefix that takes 400 ms to process could save about 300 ms of TTFT before restore costs, assuming linear prefill. New prompts gain nothing. |
 | Expert cache sizing | Long conversations under memory pressure | Giving 512 MiB back to the system frees 3.1% of a 16 GiB Mac's capacity if those pages stay free. More SSD reads can lower TPS. Measure at 8K through 128K before changing defaults. |
+
+## Standalone Metal comparison
+
+We built [filliptm's Metal engine](https://github.com/filliptm/qwen4-35b-a3b-metal-inference/tree/76923b3) on M1. Its tree verification fixture passed. The oQ2.5e MLX checkpoint failed to load because the engine inferred a 4,096-wide embedding where the config specifies 2,048. Benchmark the recommended MLX 4-bit checkpoint separately and include memory pressure, initial prompt time and output quality before deciding whether to switch.
+
+If the existing engine remains faster or fits better, evaluate these experiments individually.
+
+1. Compare confidence calibration and an early exit on unlikely drafts against the existing per-step cost model. Report time per accepted token on coding, prose and tool calls.
+2. Try a second branch only on ambiguous first tokens. Include extra expert reads and check recurrent state and KV rollback after rejection.
+3. Profile routing and gate/up fusion on resident expert hits. Keep the SSD path separate until we know how often routing must complete before a read can start.
