@@ -104,3 +104,17 @@ For Swift use a source checkout and the two matching shards from [UkisAI](https:
 ```
 
 The packaged beta predates automatic settings for these Swift identifiers. The model and table both change in this comparison. It cannot isolate the effect of training or quantization.
+
+## Swift rollback check on M1
+
+[Raw measurements](results/rollback) in execution order. Each build ran the same six short text prompts at 96 output tokens each, with fresh caches, a 131072-token window, 10400 MiB budget and thinking off. Vision runs loaded the Swift BF16 projector without sending images. Earlier builds used the same Swift files and draft with their own verification policies. All runs reported memory pressure warnings and nominal thermal state. A download was active.
+
+| Build | Vision | Pooled TPS | Best request TPS | Median TTFT (ms) | End footprint (GiB) | Initial expert slots |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 4.2 A | On | 23.72 | 30.34 | 832 | 8.55 | 4808 |
+| V2 | On | 25.95 | 30.71 | 710 | 8.92 | 5180 |
+| V3 | On | 25.92 | 33.09 | 684 | 8.56 | 4808 |
+| 4.2 | Off | 27.26 | 33.77 | 539 | 8.44 | 5718 |
+| 4.2 B | On | 24.05 | 31.70 | 767 | 8.55 | 4808 |
+
+The two 4.2 vision runs pooled at 23.88 TPS. V3 is a useful control for isolating verification policy and Metal changes because it had the same slot count. Repeat with interleaved trials before changing the default. No older build ran text-only in this check.
