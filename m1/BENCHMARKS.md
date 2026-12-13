@@ -88,3 +88,19 @@ Tuned Splash-M1 failed during warmup on three attempts. The macOS reserve was 1,
 Run stock first and the installed beta second, using the commands above. The [retest files](results/retest) contain the second six requests for each engine. Pool the twelve rates per engine across both passes using the harmonic mean because output lengths match. Compute median TTFT across the twelve requests. The fastest complete request is the maximum of those rates. The earlier source-build diagnostic CSV is separate and excluded from these calculations.
 
 For the retest only, sample `/status` about once a second while requests are active. Record `memory_governor.host_telemetry.phys_footprint_bytes` for the server process and read `memory_actual.peak_bytes` after the last request for the Metal peak. Divide by 2^30 for GiB. These measures overlap. Do not add them. The highest observed process sample can miss transient peaks. Memory pressure changes how much expert data stays resident.
+
+## Swift and Unsloth on the same engine
+
+[Trial data](results/swift) uses the same English driver with fresh caches. Run ab in order IQ2_S, IQ2_XXS, Unsloth and ba in reverse order. Both Swift variants used their own IQ4_NL table. The Unsloth target used the ISTA BF16 table. All three used the same DFlash2 draft, 0.85 verification threshold, single request, 10,400 MiB budget, 64 MiB PLE cache, automatic placement, BF16 state and NVFP4 KV. Thinking was off. The short quality check followed each ab trial.
+
+For Swift use a source checkout and the two matching shards from [UkisAI](https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B-GGUF/tree/660ec6cb76afef682697c24d03c331ee2d9c0d05). Set SWIFT_DIR to a directory containing only the selected pair and DRAFT to the local RadixArk DFlash2 snapshot. For the larger variant change the model suffix to IQ2_S and switch directories.
+
+```sh
+./qwen4m1 serve --model ukisai/Swift-Qwen4-35B-A3B-GGUF:IQ2_XXS \
+  --model-dir "$SWIFT_DIR" --draft-model "$DRAFT" --offline --language-only \
+  --host 127.0.0.1 --port 18190 --max-context 131072 --kv-format nvfp4 \
+  --default-reasoning-effort off --persistent-cache --cache-dir "$(mktemp -d)" \
+  --max-cache-disk 24GiB
+```
+
+The packaged beta predates automatic settings for these Swift identifiers. The model and table both change in this comparison. It cannot isolate the effect of training or quantization.

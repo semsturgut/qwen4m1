@@ -2,7 +2,7 @@
 
 Run **Qwen4-35B-A3B on a 16 GiB Apple M1 Mac** from your terminal. qwen4m1 streams expert weights from SSD, uses Metal for inference and serves one conversation at a time through a local OpenAI-compatible API.
 
-**31.33 tokens/s on the fastest full request · 25.21 tokens/s pooled · 608 ms median time to first token** on short prompts. The server used up to **8.43 GiB** in our process samples.
+In the stock Splash comparison, the packaged beta delivered **31.33 tokens/s on the fastest full request · 25.21 tokens/s pooled · 608 ms median time to first token** on short prompts. The server used up to **8.43 GiB** in our process samples.
 
 [Quick install](#quick-install) · [Benchmarks](#benchmarks) · [Experiments](m1/EXPERIMENTS.md) · [Roadmap](ROADMAP.md) · [License](LICENSE)
 
@@ -42,6 +42,20 @@ curl http://127.0.0.1:18190/v1/chat/completions \
 ```
 
 ## Benchmarks
+
+### Swift vs Unsloth on qwen4m1
+
+**35.40 TPS on the fastest Swift request and 28.90 TPS pooled** on the 16 GiB M1. We ran six short prompts twice per model in opposite orders. The same engine served all three targets with thinking disabled.
+
+| Target | Pooled TPS | Fastest request | Median TTFT | Short answer check |
+| --- | ---: | ---: | ---: | ---: |
+| Swift IQ2_XXS | **28.90** | **35.40** | 510 ms | 11/12 |
+| Unsloth UD-IQ2_XXS | 28.31 | 35.14 | **495 ms** | 10/12 |
+| Swift IQ2_S | 22.84 | 29.46 | 689 ms | 8/12 |
+
+Swift IQ2_XXS gained 2.1% in pooled throughput over Unsloth and took about 15 ms longer to return the first visible token. Their first pass was effectively tied. All three passed one tool-call check. Twelve questions cannot establish a general quality ranking. Compare within this table because system load differed from earlier runs.
+
+[Swift setup and methodology](m1/BENCHMARKS.md#swift-and-unsloth-on-the-same-engine) · [Raw results](m1/results/swift)
 
 ### Two passes on a 16 GiB M1
 

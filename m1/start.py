@@ -110,7 +110,10 @@ def main(args):
                 raise SystemExit("Missing model files. Run qwen4m1 pull first.") from None
     if not any(a.split("=")[0] == "--max-concurrent-requests" for a in args):
         args.extend(["--max-concurrent-requests", "1"])
-    if ud.MODEL in args:
+    # Use the same single-request settings for the two tested local Swift GGUFs.
+    swift_models = ("ukisai/Swift-Qwen4-35B-A3B-GGUF:IQ2_S",
+                    "ukisai/Swift-Qwen4-35B-A3B-GGUF:IQ2_XXS")
+    if ud.MODEL in args or any(model in args for model in swift_models):
         for key, default in {"--ple-memory": "64M", "--max-memory": "10400M",
                              "--state-format": "bf16", "--weights": "auto"}.items():
             if not any(a.split("=")[0] == key for a in args):
