@@ -1,0 +1,7 @@
+engine,case,input,output,cached,ttft_ms,decode_tps
+stock-unsloth-4,0,42,96,0,650.42,30.42
+stock-unsloth-4,1,44,96,0,882.51,21.13
+stock-unsloth-4,2,44,96,0,1022.49,24.94
+stock-unsloth-4,3,44,96,0,962.68,24.03
+stock-unsloth-4,4,41,96,0,936.56,24.04
+stock-unsloth-4,5,44,96,0,1013.05,27.06

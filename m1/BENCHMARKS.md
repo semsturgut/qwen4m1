@@ -130,3 +130,16 @@ The two 4.2 vision runs pooled at 23.88 TPS. V3 is a useful control for isolatin
 | 4.2 | 22.73 | 23.97 | 18.10 | 22.79 | 25.71 | 22.66 | 683 ms | 8.60 GiB |
 
 Mean TPS averages five unrounded pooled rates. TTFT covers 30 short text requests per build. Process footprint was sampled after each text suite. A background download stopped during round four. All runs started under memory pressure. The third 4.2 run started at fair thermal state. Excluding the entire third round yields 24.64, 24.71 and 23.80 TPS respectively. V2 and V3 are close enough that their throughput ranking depends on the sample.
+
+## Swift and Unsloth across two multimodal engines
+
+[Five rounds per combination](results/cross) on the 16 GiB M1. Every launch used a fresh cache, one warmup, six 96-token text requests, then one blue square check. Vision stayed enabled with each model's own BF16 projector. All 20 images were recognized. The model and n-gram table change together. Both engines used DFlash2, one lane, 128K capacity, 10,400 MiB, 64 MiB PLE, automatic weights, NVFP4 KV, BF16 state and thinking off. Stock means the original Splash-M1 1.8.0-m1 binary with matched flags. All launches started at nominal thermal state.
+
+| ID | Engine and model | Mean TPS | Best request | Median text TTFT | Median image TTFT | Mean process GiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| A | V2 Unsloth | 24.69 | 30.85 | 590 ms | 1.42 s | 8.88 |
+| B | Stock Unsloth | 24.02 | 30.60 | 966 ms | 1.79 s | 8.86 |
+| C | V2 Swift | 25.50 | 32.42 | 567 ms | 1.42 s | 8.90 |
+| D | Stock Swift | 23.79 | 32.06 | 1037 ms | 1.91 s | 8.89 |
+
+Order was ABDC, BCAD, CDBA, DACB, BDAC. Mean TPS averages the five unrounded pooled rates. Text TTFT covers all 30 requests per combination. Footprint was sampled after each text suite. V2 won all five Swift rounds and four Unsloth rounds. Short prompts and a single image fixture have limited predictive value for long agent sessions.

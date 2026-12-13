@@ -1,0 +1,7 @@
+engine,case,input,output,cached,ttft_ms,decode_tps
+stock-swift-2,0,42,96,0,727.46,29.52
+stock-swift-2,1,44,96,0,992.43,21.75
+stock-swift-2,2,44,96,0,1043.71,22.2
+stock-swift-2,3,44,96,0,972.94,22.42
+stock-swift-2,4,41,96,0,1060.81,21.86
+stock-swift-2,5,44,96,0,1082.37,25.75

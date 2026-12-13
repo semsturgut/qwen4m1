@@ -1,0 +1,7 @@
+engine,case,input,output,cached,ttft_ms,decode_tps
+v2-unsloth-2,0,42,96,0,601.73,29.67
+v2-unsloth-2,1,44,96,0,518.21,28.11
+v2-unsloth-2,2,44,96,0,813.05,21.08
+v2-unsloth-2,3,44,96,0,560.41,23.74
+v2-unsloth-2,4,41,96,0,535.39,23.57
+v2-unsloth-2,5,44,96,0,570.67,26.48
