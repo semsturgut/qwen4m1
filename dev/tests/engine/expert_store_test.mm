@@ -57,6 +57,7 @@
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -391,7 +392,7 @@ using StreamedFormat = std::pair<int, bool>;
 // default), 3, 2 and 8 bits (and down in the next affine format that fits), mxfp4's and mxfp8's.
 int streamedExperts(MetalBackend &backend, const MoeShape &shape, const std::filesystem::path &directory,
                     std::initializer_list<StreamedFormat> formatList = {
-                        {IQ2S, false}, {IQ3S, false}, {IQ3XXS, false}, {Q4K, false}, {Q80, false}, {IQ4NL, false},
+                        {IQ2XXS, false}, {IQ2S, false}, {IQ3S, false}, {IQ3XXS, false}, {Q4K, false}, {Q80, false}, {IQ4NL, false},
                         {MXFP4, false}, {Q20, false}, {GGUF_FMT_AF4G32, true}, {GGUF_FMT_AF4G64, true},
                         {GGUF_FMT_AF3G64, true}, {GGUF_FMT_AF2G64, true}, {GGUF_FMT_AF8G32, true}, {MXFP4, true},
                         {MXFP8, true}}) {
@@ -432,6 +433,14 @@ int streamedExperts(MetalBackend &backend, const MoeShape &shape, const std::fil
                                   std::to_string(step.plan.rows()) + " block " + std::to_string(block);
         const std::vector<uint16_t> want = runWeights(backend, m.weights, b, step);
         const std::vector<uint16_t> got = runWeights(backend, streamed[block], b, step);
+        // The first two blocks start cold and share a router. Even with
+        // exact predictions, single-lane M1 decode must fetch the rest on
+        // demand and produce all the same output and slot contents.
+        const char *profile = std::getenv("Q4_M1_V2");
+        if (index == 1 && !longChunk(shape, step.plan.rows()) && profile && std::strcmp(profile, "1") == 0) {
+          const auto decode = store.stats().uses[1];
+          require(decode.read > 1 && decode.readAhead <= 1, label + ": single-lane read-ahead exceeded its budget");
+        }
         if (got != want) {
           printf("  %s: streamed experts' output differs from the resident experts' FAIL\n", label.c_str());
           ++failures;
