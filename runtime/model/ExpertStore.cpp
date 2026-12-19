@@ -31,12 +31,19 @@
 namespace splash::model {
 namespace {
 
+bool enabled(const char *name) noexcept {
+  const char *value = std::getenv(name);
+  return value && std::strcmp(value, "1") == 0;
+}
+
 bool m1Profile() noexcept {
-  static const bool enabled = [] {
-    const char *value = std::getenv("Q4_M1_V2");
-    return value && std::strcmp(value, "1") == 0;
-  }();
-  return enabled;
+  static const bool active = enabled("Q4_M1_V2");
+  return active;
+}
+
+bool lowIoDecode() noexcept {
+  static const bool active = m1Profile() && enabled("Q4_LOW_IO");
+  return active;
 }
 
 constexpr uint32_t kNoSlot = UINT32_MAX;
@@ -777,7 +784,7 @@ std::span<const uint32_t> ExpertStore::Impl::predictedExperts(const Block &next,
   // ahead. Spend the overlap on the strongest missing expert. Equal sums
   // keep the first route, as in the full ordering. Demand reads are uncapped.
   const auto score = [&](uint32_t expert) { return predictionSum[expert]; };
-  const bool single = m1Profile() && routed.lanes == 1 && !predictionOrder.empty();
+  const bool single = lowIoDecode() && routed.lanes == 1 && !predictionOrder.empty();
   if (single) {
     const auto best = std::ranges::max_element(predictionOrder, std::ranges::less{}, score);
     std::iter_swap(predictionOrder.begin(), best);
@@ -1422,7 +1429,11 @@ void ExpertStore::addLoad(metal::CommandGraph &graph, std::span<const ops::MoeLo
   // A cycle's loads keep the GPU awake: a decode step's come about every
   // millisecond and most end within one, about as long as an idle GPU takes
   // to come back to full speed; a longer prefill chunk's read for tens of ms.
-  const metal::HostStepGpu gpu = (cycle || (predictStep && m1Profile())) ? metal::HostStepGpu::Awake : metal::HostStepGpu::Idle;
+  // In low-I/O mode let the resident dispatches cover a one-round
+  // decode load instead of submitting a separate spin command buffer.
+  const bool awake = cycle || (predictStep && m1Profile());
+  const bool covered = lowIoDecode() && use == LoadUse::Decode && beside && rounds == 1;
+  const metal::HostStepGpu gpu = awake && !covered ? metal::HostStepGpu::Awake : metal::HostStepGpu::Idle;
   const auto timed = [impl = impl_, use](const metal::HostStepTiming &timing) {
     Impl::StepTimes &times = impl->stepTimes[static_cast<size_t>(use)];
     const auto nanoseconds = [](double seconds) { return uint64_t(seconds * 1e9); };

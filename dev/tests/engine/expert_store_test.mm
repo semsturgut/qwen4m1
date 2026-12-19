@@ -392,12 +392,17 @@ using StreamedFormat = std::pair<int, bool>;
 // default), 3, 2 and 8 bits (and down in the next affine format that fits), mxfp4's and mxfp8's.
 int streamedExperts(MetalBackend &backend, const MoeShape &shape, const std::filesystem::path &directory,
                     std::initializer_list<StreamedFormat> formatList = {
-                        {IQ2XXS, false}, {IQ2S, false}, {IQ3S, false}, {IQ3XXS, false}, {Q4K, false}, {Q80, false}, {IQ4NL, false},
-                        {MXFP4, false}, {Q20, false}, {GGUF_FMT_AF4G32, true}, {GGUF_FMT_AF4G64, true},
+                        {IQ2XXS, false}, {IQ2S, false}, {IQ3S, false}, {IQ3XXS, false}, {Q4K, false}, {Q80, false},
+                        {IQ4NL, false}, {MXFP4, false}, {Q20, false}, {GGUF_FMT_AF4G32, true}, {GGUF_FMT_AF4G64, true},
                         {GGUF_FMT_AF3G64, true}, {GGUF_FMT_AF2G64, true}, {GGUF_FMT_AF8G32, true}, {MXFP4, true},
                         {MXFP8, true}}) {
   int failures = 0;
   uint64_t decodePrefetched = 0;
+  const auto enabled = [](const char *name) {
+    const char *value = std::getenv(name);
+    return value && std::strcmp(value, "1") == 0;
+  };
+  const bool lowIo = enabled("Q4_M1_V2") && enabled("Q4_LOW_IO");
   for (const auto [f, mlx] : formatList) {
     const Model m = makeModel(backend, shape, f, true);
     const std::string formats = formatNames(m) + (mlx ? " (MLX)" : "");
@@ -434,10 +439,9 @@ int streamedExperts(MetalBackend &backend, const MoeShape &shape, const std::fil
         const std::vector<uint16_t> want = runWeights(backend, m.weights, b, step);
         const std::vector<uint16_t> got = runWeights(backend, streamed[block], b, step);
         // The first two blocks start cold and share a router. Even with
-        // exact predictions, single-lane M1 decode must fetch the rest on
+        // exact predictions, low-I/O single-lane decode must fetch the rest on
         // demand and produce all the same output and slot contents.
-        const char *profile = std::getenv("Q4_M1_V2");
-        if (index == 1 && !longChunk(shape, step.plan.rows()) && profile && std::strcmp(profile, "1") == 0) {
+        if (lowIo && index == 1 && !longChunk(shape, step.plan.rows())) {
           const auto decode = store.stats().uses[1];
           require(decode.read > 1 && decode.readAhead <= 1, label + ": single-lane read-ahead exceeded its budget");
         }
