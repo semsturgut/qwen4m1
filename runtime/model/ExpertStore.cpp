@@ -15,7 +15,6 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <cstring>
 #include <cstdlib>
 #include <exception>
@@ -32,12 +31,19 @@
 namespace splash::model {
 namespace {
 
+bool enabled(const char *name) noexcept {
+  const char *value = std::getenv(name);
+  return value && std::strcmp(value, "1") == 0;
+}
+
 bool m1Profile() noexcept {
-  static const bool enabled = [] {
-    const char *value = std::getenv("Q4_M1_V2");
-    return value && std::strcmp(value, "1") == 0;
-  }();
-  return enabled;
+  static const bool active = enabled("Q4_M1_V2");
+  return active;
+}
+
+bool lowIoDecode() noexcept {
+  static const bool active = m1Profile() && enabled("Q4_LOW_IO");
+  return active;
 }
 
 constexpr uint32_t kNoSlot = UINT32_MAX;
@@ -377,7 +383,7 @@ struct ExpertStore::Impl {
   }
   void readPiece(const Group &group, const Piece &piece) const;
   void stage(uint32_t block, uint32_t capacity, ExpertStoreStats::Use &use);
-  std::span<const uint32_t> predictedExperts(uint32_t rows, const RoutedRows &routed);
+  std::span<const uint32_t> predictedExperts(const Block &next, uint32_t rows, const RoutedRows &routed);
   void planAhead(uint32_t block, std::span<const uint32_t> experts, ExpertStoreStats::Use &use);
   void startAhead();
   // The host step after a long chunk's load for `use`: block `block`'s
@@ -670,6 +676,8 @@ void ExpertStore::Impl::stage(uint32_t index, uint32_t capacity, ExpertStoreStat
   // places of the others.
   const std::vector<Piece> &aheadPieces = ahead.reads.pieces;
   const SsdReaders::Batch *batch = ahead.batch.get();
+  constexpr uint8_t kInFlight = 2;
+  uint32_t held = 0;
   const auto reading = [&](size_t piece) { return piece < batch->taken() && !batch->ended(piece); };
   for (size_t piece = 0, end = 0; batch && piece < aheadPieces.size(); piece = end) {
     const uint32_t at = aheadPieces[piece].group;
@@ -682,7 +690,8 @@ void ExpertStore::Impl::stage(uint32_t index, uint32_t capacity, ExpertStoreStat
       ended = ended && !reading(rest);
     }
     if (!ended) {
-      taken[group.place] = 1;
+      ++held;
+      taken[group.place] = kInFlight;
       continue;
     }
     countAhead(at, piece, end);
@@ -702,6 +711,13 @@ void ExpertStore::Impl::stage(uint32_t index, uint32_t capacity, ExpertStoreStat
   }
   const uint64_t left = std::ranges::count_if(pending, [&](const auto &entry) { return waiting[entry.first]; });
   const uint64_t due = std::max<uint64_t>(staged.size(), std::min<uint64_t>(capacity, staged.size() + left));
+  // An unrelated speculative read can still own a destination. A compact
+  // round may need every place, so drain only if it would otherwise run
+  // out. Never reuse a reader's destination before it has stopped writing.
+  if (due + held > places.count) {
+    retireAhead();
+    std::ranges::replace(taken, kInFlight, uint8_t{0});
+  }
   uint32_t place = 0;
   for (size_t at = 0; at < pending.size() && staged.size() < due;) {
     if (!waiting[pending[at].first]) {
@@ -723,13 +739,15 @@ void ExpertStore::Impl::stage(uint32_t index, uint32_t capacity, ExpertStoreStat
     }
     at += count;
   }
-  std::atomic<uint64_t> bytes = 0;
-  readers->run(now.pieces.size(), [&](size_t task) {
-    const Piece &piece = now.pieces[task];
-    readPiece(now.groups[piece.group], piece);
-    bytes += piece.to - piece.from;
-  });
-  use.readBytes += bytes;
+  if (!now.pieces.empty()) {
+    readers->run(now.pieces.size(), [&](size_t task) {
+      const Piece &piece = now.pieces[task];
+      readPiece(now.groups[piece.group], piece);
+    });
+    // run() joins every mandatory read or throws. Count each successful
+    // piece once, without bouncing a shared counter between the readers.
+    for (const Piece &piece : now.pieces) use.readBytes += piece.to - piece.from;
+  }
   // What the load read is the sources' as they were opened.
   if (!staged.empty())
     for (const std::function<void()> &check : checks) check();
@@ -740,9 +758,10 @@ void ExpertStore::Impl::stage(uint32_t index, uint32_t capacity, ExpertStoreStat
   threadgroups[2] = 3;
 }
 
-// The next block's experts a step's prediction names for those of its `rows`
-// rows it routes, by their summed routing weights, the largest first.
-std::span<const uint32_t> ExpertStore::Impl::predictedExperts(uint32_t rows, const RoutedRows &routed) {
+// Accumulate only missing experts. Slot ownership is stable from the last
+// round of this block through planning the next block's read-ahead.
+std::span<const uint32_t> ExpertStore::Impl::predictedExperts(const Block &next, uint32_t rows,
+                                                              const RoutedRows &routed) {
   const auto *selected = static_cast<const uint32_t *>(predictionRoutes.contents());
   const auto *weights = static_cast<const float *>(predictionWeights.contents());
   const uint32_t routes = shape.routesPerToken();
@@ -752,7 +771,7 @@ std::span<const uint32_t> ExpertStore::Impl::predictedExperts(uint32_t rows, con
     for (uint32_t route = 0; route < shape.expertsPerToken; ++route) {
       const uint64_t at = uint64_t{row} * routes + route;
       const uint32_t expert = selected[at];
-      if (expert >= shape.experts) continue;
+      if (expert >= shape.experts || next.slot[expert] != kNoSlot) continue;
       float &sum = predictionSum[expert];
       if (sum < 0) {
         sum = 0;
@@ -761,10 +780,19 @@ std::span<const uint32_t> ExpertStore::Impl::predictedExperts(uint32_t rows, con
       sum += weights[at];
     }
   }
-  std::ranges::stable_sort(predictionOrder, std::ranges::greater{},
-                           [&](uint32_t expert) { return predictionSum[expert]; });
+  // On M1 a single decode lane used under a third of all experts read
+  // ahead. Spend the overlap on the strongest missing expert. Equal sums
+  // keep the first route, as in the full ordering. Demand reads are uncapped.
+  const auto score = [&](uint32_t expert) { return predictionSum[expert]; };
+  const bool single = lowIoDecode() && routed.lanes == 1 && !predictionOrder.empty();
+  if (single) {
+    const auto best = std::ranges::max_element(predictionOrder, std::ranges::less{}, score);
+    std::iter_swap(predictionOrder.begin(), best);
+  } else {
+    std::ranges::stable_sort(predictionOrder, std::ranges::greater{}, score);
+  }
   for (const uint32_t expert : predictionOrder) predictionSum[expert] = -1;
-  return predictionOrder;
+  return std::span(predictionOrder).first(single ? 1 : predictionOrder.size());
 }
 
 // Plans a read-ahead of block `index`'s experts `experts` (most likely
@@ -1143,12 +1171,7 @@ void ExpertStore::Impl::load(uint32_t index, LoadUse loadUse, uint32_t rows, boo
     }
     // A long chunk's next block is read ahead by the host step after its
     // last repack (readBlockAhead).
-    if (predicted) {
-      std::vector<uint32_t> experts;
-      for (const uint32_t expert : predictedExperts(rows, routed))
-        if (blocks[index + 1].slot[expert] == kNoSlot) experts.push_back(expert);
-      planAhead(index + 1, experts, use);
-    }
+    if (predicted) planAhead(index + 1, predictedExperts(blocks[index + 1], rows, routed), use);
   } catch (const std::exception &error) {
     abandon();
     failure = error.what();
@@ -1406,7 +1429,13 @@ void ExpertStore::addLoad(metal::CommandGraph &graph, std::span<const ops::MoeLo
   // A cycle's loads keep the GPU awake: a decode step's come about every
   // millisecond and most end within one, about as long as an idle GPU takes
   // to come back to full speed; a longer prefill chunk's read for tens of ms.
-  const metal::HostStepGpu gpu = (cycle || (predictStep && m1Profile())) ? metal::HostStepGpu::Awake : metal::HostStepGpu::Idle;
+  // In low-I/O mode let the resident dispatches cover a one-round
+  // single-lane decode load instead of submitting a separate spin command
+  // buffer. Multi-lane decode keeps full read-ahead and stays awake.
+  const bool awake = cycle || (predictStep && m1Profile());
+  const bool singleLane = parts.size() == 1 && parts.front().buffers->lanes == 1;
+  const bool covered = lowIoDecode() && singleLane && beside && rounds == 1;
+  const metal::HostStepGpu gpu = awake && !covered ? metal::HostStepGpu::Awake : metal::HostStepGpu::Idle;
   const auto timed = [impl = impl_, use](const metal::HostStepTiming &timing) {
     Impl::StepTimes &times = impl->stepTimes[static_cast<size_t>(use)];
     const auto nanoseconds = [](double seconds) { return uint64_t(seconds * 1e9); };

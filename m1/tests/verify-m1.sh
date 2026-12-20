@@ -11,4 +11,9 @@ sed -e 's/const Model m = makeModel(backend, shape, f, true);/auto formats4 = mo
       failures += streamedExperts(backend, MoeShape{2048,256,8,512}, directory.path(), {{GGUF_FMT_IQ2XXS, false}});' \
     dev/tests/engine/expert_store_test.mm > "$tmp/m1.mm"
 xcrun -sdk macosx clang++ -std=c++20 -O2 -Iruntime -Idev -Idev/tests/engine -mmacosx-version-min=26.4 -fobjc-arc "$tmp/m1.mm" build/engine/libsplash.a -framework Foundation -framework Metal -framework IOKit -framework IOSurface -o "$tmp/m1"
-Q4_M1_V2=1 "$tmp/m1" build/splash.metallib 2>"$tmp/profile" || { cat "$tmp/profile"; exit 1; }
+for low_io in 0 1; do
+    Q4_M1_V2=1 Q4_LOW_IO=$low_io "$tmp/m1" build/splash.metallib 2>"$tmp/profile" || {
+        cat "$tmp/profile"
+        exit 1
+    }
+done

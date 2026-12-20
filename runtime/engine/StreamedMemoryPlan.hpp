@@ -89,10 +89,8 @@ struct StreamedMemoryPlan final {
   KvSpillPlan spill{};
 };
 
-// The share of its slots an automatic routed experts' store keeps as its
-// floor: all of them where the run's KV can spill, which gives memory back
-// instead while every chunk the store gives up costs expert reads from the
-// SSD until it regrows; otherwise model::kExpertFloorShare (0.85).
+// Keep all expert slots when KV can spill. Reclaim KV first to avoid
+// rereading evicted experts from SSD while the store regrows.
 [[nodiscard]] constexpr double expertFloorShare(bool spills) noexcept {
   return spills ? 1.0 : model::kExpertFloorShare;
 }

@@ -2,11 +2,20 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase, main
+from bench import cases
 from summarize import summarize
 from sync import summarize as timings
 
 
 class Metrics(TestCase):
+    def test_expert_comparison(self):
+        suite = list(cases("experts"))
+        speed = list(cases("speed"))
+        self.assertEqual(suite[0], speed[0])
+        self.assertEqual([row[:2] for row in suite[1:7]], [row[:2] for row in speed[1:]])
+        self.assertEqual([limit for _, _, limit in suite[1:]], [96] * 6 + [512, 512])
+        self.assertEqual([name for name, _, _ in suite[-2:]], ["code", "sql"])
+
     def test_overlapping_gpu_work(self):
         stats = timings(["ignored", "qwen4m1 sync 3 0.4 0.3 0.6", "qwen4m1 sync 1 0.4 0.1 0.2"])
         self.assertEqual(stats, dict(samples=4, resume_us=200, after_both_us=100, host_after_gpu_us=200))

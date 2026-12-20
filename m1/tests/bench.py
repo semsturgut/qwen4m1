@@ -126,12 +126,20 @@ def head(size):
 
 
 def cases(suite):
-    if suite == "speed":
-        yield "warmup", [user("Reply with READY only.")], 8
-        for i, s in enumerate(short):
-            yield f"short{i}", [user(s)], 192
-        return
     yield "warmup", [user("Reply with READY only.")], 8
+    if suite in ("speed", "experts"):
+        for i, s in enumerate(short):
+            yield f"short{i}", [user(s)], 192 if suite == "speed" else 96
+        if suite == "experts":
+            yield "code", [user(
+                "Write a complete Python LRU cache with type hints, docstrings, "
+                "and 15 detailed unit tests. Start with the code."
+            )], 512
+            yield "sql", [user(
+                "Give me 15 SQL examples using JOINs, CTEs, aggregates and window functions. "
+                "Include comments and complete realistic queries. Start with SQL."
+            )], 512
+        return
     if suite in ("main", "quick", "full"):
         for i, s in enumerate(short[: 3 if suite == "quick" else 6]):
             yield f"short{i}", [user(s)], 64 if suite == "quick" else 96
@@ -252,6 +260,6 @@ if __name__ == "__main__":
     p.add_argument("out")
     p.add_argument("--port", type=int, default=8099)
     p.add_argument("--stream", type=int)
-    p.add_argument("--suite", choices=["speed", "quick", "main", "full", "check"], default="main")
+    p.add_argument("--suite", choices=["speed", "quick", "main", "full", "check", "experts"], default="main")
     a = p.parse_args()
     run(a.port, a.stream, a.out, a.suite)
