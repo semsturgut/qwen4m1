@@ -53,6 +53,13 @@ qwen4m1 serve --model ukisai/Swift-Qwen4-35B-A3B-GGUF:IQ2_XXS \
   --cache-dir "$HOME/Library/Caches/qwen4m1-swift" --max-cache-disk 24GiB
 ```
 
+For a local build from this branch, prefix the serve command with
+`Q4_LOW_IO=1` to limit speculative expert reads on a single M1 decode lane.
+The default keeps full read-ahead for speed. Both modes load every routed
+expert and verify draft tokens on the target. See the
+[read-ahead measurements](m1/BENCHMARKS.md#m1-expert-read-ahead) before
+choosing the lower-I/O mode.
+
 ## Benchmarks
 
 ### Swift with images enabled on a 16 GiB M1

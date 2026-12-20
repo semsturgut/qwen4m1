@@ -152,3 +152,75 @@ The [six CSVs](results/long) cover separate launches in V2, V3, 4.2, 4.2, V3, V2
 2. Give 30 detailed examples of SQL join errors, each with a broken query and corrected query.
 
 Run `python3 -B m1/tests/review.py` from the repository root to recompute the short and long tables. For the longer responses, pooled speed divides 2,044 timed tokens by the sum of their decode durations estimated from rounded per-request rates. Wall time includes first-token latency and stream completion across all four requests, excluding startup and warmup. Expert MB/token uses the change in `streamed_experts.decode.read_bytes` divided by all 2,048 output tokens and one million. The operating system may serve these reads from memory. This counter cannot measure physical disk traffic or SSD wear. Mean process footprint uses four samples taken immediately after generation.
+
+## M1 expert read-ahead
+
+The default ranks missing experts by their summed routing weights.
+It skips resident experts before sorting, reuses the prediction buffer,
+and avoids waking SSD workers for a halted queue. Set `Q4_LOW_IO=1` in the
+server environment to prefetch at most one missing expert per next-layer
+prediction during single-lane M1 decode. For a one-round decode load with
+resident work, this mode also skips a separate GPU spin command. Both modes
+read every expert the router selects, including any missed predictions.
+
+Use the same Swift IQ2_XXS weights, BF16 projector and DFlash2 draft on both
+builds. Build each with `make -j4`. Run one server at a time with an empty
+cache directory for each launch. Use the benchmark driver from the PR for
+both servers.
+
+```sh
+cache=$(mktemp -d)
+./qwen4m1 serve --model ukisai/Swift-Qwen4-35B-A3B-GGUF:IQ2_XXS \
+  --model-dir "$SWIFT_DIR" --draft-model "$DRAFT" --mmproj "$MMPROJ" \
+  --offline --host 127.0.0.1 --port 18742 --max-context 131072 --kv-format nvfp4 \
+  --default-reasoning-effort off --persistent-cache --cache-dir "$cache" \
+  --max-cache-disk 24GiB --ple-memory 64M --max-concurrent-requests 1 \
+  --max-memory 10400M --weights auto --state-format bf16
+```
+
+From another shell, after the server is ready, run
+`python3 m1/tests/bench.py run.jsonl --port 18742 --suite experts`.
+Use a fresh output path for each launch. The driver sends an eight-token
+warmup, six 96-token prompts, then two 512-token coding prompts. Exclude the
+warmup. Confirm that every measured response reached its limit and had zero
+cached prompt tokens.
+
+For each run, divide the sum of `output - 1` by the sum of
+`(output - 1) / tps` to pool the rounded streaming rates. Report the median
+`ttft_s` and the mean post-request process footprint. Divide the sum of
+`decode_mb` by total output tokens to measure expert data requested per
+token. This counter includes speculative reads. The OS can serve some reads
+from memory. It cannot tell us how many bytes reached the SSD or how much
+energy the machine used.
+
+### Swift IQ2_XXS on a 16 GiB M1
+
+[Per-request results](results/experts.csv) cover two server launches per
+configuration, eight timed requests per launch. Each configuration produced
+3,200 tokens. Vision was enabled. The input prompts were short and the
+server allowed 131,072 tokens. These runs do not measure long histories.
+
+| Configuration | Short tok/s | Code tok/s | Pooled tok/s | Median TTFT (ms) | Expert MB/token | Mean GiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| V2 (c21e1663) | 26.85 | 34.09 | 31.09 | 558 | 48.52 | 8.907 |
+| PR default | 27.09 | 33.14 | 30.69 | 559 | 49.00 | 8.900 |
+| Low I/O experiments | 26.30 | 33.41 | 30.46 | 559 | 29.13 | 8.903 |
+
+The low-I/O experiments used two development binaries that both selected one
+missing expert and skipped the additional spin command during covered decode
+loads. The first enabled this path directly, the second via `Q4_LOW_IO=1`.
+The PR keeps it optional. The default uses full read-ahead and keeps the GPU
+awake. The order of the reported runs was V2, both low-I/O experiments, V2,
+then both PR default runs. Other experiments ran between these launches.
+
+Two launches per configuration are too few to resolve small differences.
+Automatic verification width can change between requests, even at temperature
+zero. Check `cycles`, memory pressure and the system-wide swap readings in
+the CSV before attributing differences to the code. These measurements
+exclude startup and measure no energy consumption.
+
+In a separate check with `--verify-rows all`, the final default and
+`Q4_LOW_IO=1` builds returned exactly the same answer text as V2 on eight
+text prompts and one image prompt. This checks agreement with V2. Two
+baseline answers also missed strict formatting requirements (bare JSON
+and a number alone), and both builds reproduced those misses.
