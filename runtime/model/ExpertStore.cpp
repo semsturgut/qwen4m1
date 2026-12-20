@@ -1430,9 +1430,11 @@ void ExpertStore::addLoad(metal::CommandGraph &graph, std::span<const ops::MoeLo
   // millisecond and most end within one, about as long as an idle GPU takes
   // to come back to full speed; a longer prefill chunk's read for tens of ms.
   // In low-I/O mode let the resident dispatches cover a one-round
-  // decode load instead of submitting a separate spin command buffer.
+  // single-lane decode load instead of submitting a separate spin command
+  // buffer. Multi-lane decode keeps full read-ahead and stays awake.
   const bool awake = cycle || (predictStep && m1Profile());
-  const bool covered = lowIoDecode() && use == LoadUse::Decode && beside && rounds == 1;
+  const bool singleLane = parts.size() == 1 && parts.front().buffers->lanes == 1;
+  const bool covered = lowIoDecode() && singleLane && beside && rounds == 1;
   const metal::HostStepGpu gpu = awake && !covered ? metal::HostStepGpu::Awake : metal::HostStepGpu::Idle;
   const auto timed = [impl = impl_, use](const metal::HostStepTiming &timing) {
     Impl::StepTimes &times = impl->stepTimes[static_cast<size_t>(use)];

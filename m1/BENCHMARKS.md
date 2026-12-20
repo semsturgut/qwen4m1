@@ -157,11 +157,14 @@ Run `python3 -B m1/tests/review.py` from the repository root to recompute the sh
 
 The default ranks missing experts by their summed routing weights.
 It skips resident experts before sorting, reuses the prediction buffer,
-and avoids waking SSD workers for a halted queue. Set `Q4_LOW_IO=1` in the
-server environment to prefetch at most one missing expert per next-layer
-prediction during single-lane M1 decode. For a one-round decode load with
-resident work, this mode also skips a separate GPU spin command. Both modes
-read every expert the router selects, including any missed predictions.
+and avoids waking SSD workers for a halted queue or while another foreground
+read is still active. Set `Q4_LOW_IO=1` in the server environment (alongside
+`Q4_M1_V2=1`, which `./qwen4m1 serve --model ...` sets for the tested
+single-request models) to prefetch at most one missing expert per next-layer
+prediction during single-lane M1 decode. For a one-round single-lane decode
+load with resident work, this mode also skips a separate GPU spin command;
+multi-lane decode keeps full read-ahead and stays awake. Both modes read
+every expert the router selects, including any missed predictions.
 
 Use the same Swift IQ2_XXS weights, BF16 projector and DFlash2 draft on both
 builds. Build each with `make -j4`. Run one server at a time with an empty
@@ -191,7 +194,10 @@ For each run, divide the sum of `output - 1` by the sum of
 `decode_mb` by total output tokens to measure expert data requested per
 token. This counter includes speculative reads. The OS can serve some reads
 from memory. It cannot tell us how many bytes reached the SSD or how much
-energy the machine used.
+energy the machine used. In `results/experts.csv`, the `missed` column is
+`streamed_experts.decode.read` (total cache misses, including
+`used_prefetch`); demand reads that missed read-ahead are
+`missed - used_prefetch`.
 
 ### Swift IQ2_XXS on a 16 GiB M1
 
@@ -210,7 +216,13 @@ The low-I/O experiments used two development binaries that both selected one
 missing expert and skipped the additional spin command during covered decode
 loads. The first enabled this path directly, the second via `Q4_LOW_IO=1`.
 The PR keeps it optional. The default uses full read-ahead and keeps the GPU
-awake. The order of the reported runs was V2, both low-I/O experiments, V2,
+awake. A follow-up single-launch sweep on the same suite (at 3.4–3.7 GiB
+system swap) tested caps of 1, 2 and 3 without the spin against full
+read-ahead with spin: full read-ahead hit 30.96 tok/s (48.62 MB/t,
+resume 25.68 ms/cycle), cap 1 hit 29.90 tok/s (30.15 MB/t, resume
+21.67 ms/cycle), while caps 2 and 3 fell to 26.75 and 27.50 tok/s (34.59 and
+39.43 MB/t, resume 25.58 and 26.23 ms/cycle), keeping cap 1 as the
+low-I/O point tested. The order of the reported runs was V2, both low-I/O experiments, V2,
 then both PR default runs. Other experiments ran between these launches.
 
 Two launches per configuration are too few to resolve small differences.
